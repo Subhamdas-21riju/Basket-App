@@ -17,8 +17,8 @@ android {
     minSdk = 24
     targetSdk = 36
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
-    versionCode = 3 + ciRunNumber
-    versionName = "2.0"
+    versionCode = 4 + ciRunNumber
+    versionName = "2.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -105,6 +105,7 @@ fun OneUiPickerField(
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 56.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(palette.bgInput)
                     .border(1.dp, palette.glassBorder, RoundedCornerShape(18.dp))

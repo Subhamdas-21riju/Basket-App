@@ -32,10 +32,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DatePicker
@@ -463,6 +465,7 @@ private fun PurchaseFormContent(
         }
     }
 
+    // Symmetrical Quantity & Amount row
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -474,68 +477,108 @@ private fun PurchaseFormContent(
             label = "Quantity",
             placeholder = "1",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.weight(0.85f)
+            modifier = Modifier.weight(0.9f)
         )
-        Column(modifier = Modifier.weight(1.15f)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Amount ($sym)",
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = palette.textSecondary
+        OneUiTextField(
+            value = if (effectivePricePending) "" else amountText,
+            onValueChange = { amountText = it },
+            label = "Amount ($sym)",
+            placeholder = if (effectivePricePending) "Awaiting bill" else "0.00",
+            enabled = !effectivePricePending,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .weight(1.1f)
+                .testTag("input_purchase_amount")
+        )
+    }
+
+    // Framed Price Pending toggle card (available whenever a store is selected)
+    AnimatedVisibility(
+        visible = storeId.isNotBlank(),
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically()
+    ) {
+        val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
+        val amberBorder = palette.accentAmber.copy(alpha = if (palette.isDark) 0.58f else 0.48f)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .testTag("toggle_price_pending")
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (effectivePricePending) amberSoft else palette.bgInput)
+                .border(
+                    1.dp,
+                    if (effectivePricePending) amberBorder else palette.glassBorder,
+                    RoundedCornerShape(18.dp)
                 )
-                if (storeId.isNotBlank()) {
-                    val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
-                    Row(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_price_pending")
-                            .clip(CircleShape)
-                            .background(if (effectivePricePending) amberSoft else palette.bgInput)
-                            .border(
-                                1.dp,
-                                if (effectivePricePending) palette.accentAmber else palette.glassBorder,
-                                CircleShape
-                            )
-                            .clickable {
-                                val next = !pricePending
-                                pricePending = next
-                                if (next) {
-                                    isPaid = false
-                                }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (effectivePricePending) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = palette.accentAmber,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                        Text(
-                            text = "Price pending",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (effectivePricePending) palette.accentAmber else palette.textSecondary
-                        )
+                .clickable {
+                    val next = !pricePending
+                    pricePending = next
+                    if (next) {
+                        isPaid = false
                     }
                 }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (effectivePricePending) palette.accentAmber.copy(alpha = 0.22f)
+                            else palette.glassSubCard
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        tint = if (effectivePricePending) palette.accentAmber else palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Price pending",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (effectivePricePending) palette.accentAmber else palette.textPrimary
+                    )
+                    Text(
+                        text = if (effectivePricePending) {
+                            "Logs delivery now; settles price when khata arrives"
+                        } else {
+                            "Turn on if bill amount isn't known yet"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
             }
-            OneUiTextField(
-                value = if (effectivePricePending) "" else amountText,
-                onValueChange = { amountText = it },
-                placeholder = if (effectivePricePending) "Awaiting bill" else "0.00",
-                enabled = !effectivePricePending,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.testTag("input_purchase_amount")
+            Spacer(modifier = Modifier.width(10.dp))
+            Switch(
+                checked = effectivePricePending,
+                onCheckedChange = { next ->
+                    pricePending = next
+                    if (next) {
+                        isPaid = false
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.onAccent,
+                    checkedTrackColor = palette.accentAmber,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = palette.textSecondary,
+                    uncheckedTrackColor = palette.glassSubCard,
+                    uncheckedBorderColor = palette.glassBorder
+                )
             )
         }
     }
@@ -545,11 +588,11 @@ private fun PurchaseFormContent(
             text = "Unit",
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = palette.textSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             allUnitChips.forEach { symText ->
                 val active = symText.equals(selectedUnit, ignoreCase = true)
@@ -585,57 +628,18 @@ private fun PurchaseFormContent(
         }
     }
 
-    // Net Weight / Volume row for Scale Units (pack, packet, carton, lot, etc.)
+    // Net Weight / Volume frame for Scale Units (pack, packet, carton, lot, etc.)
     AnimatedVisibility(
         visible = isScaleUnitSelected,
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically()
     ) {
         GlassSubCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Net weight / volume per $selectedUnit",
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = palette.textSecondary,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
-                Row(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("toggle_weight_unknown")
-                        .clip(CircleShape)
-                        .background(if (effectiveWeightUnknown) amberSoft else palette.bgInput)
-                        .border(
-                            1.dp,
-                            if (effectiveWeightUnknown) palette.accentAmber else palette.glassBorder,
-                            CircleShape
-                        )
-                        .clickable { weightUnknown = !weightUnknown }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (effectiveWeightUnknown) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = palette.accentAmber,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                    Text(
-                        text = "Weight unknown",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (effectiveWeightUnknown) palette.accentAmber else palette.textSecondary
-                    )
-                }
-            }
+            Text(
+                text = "Pack weight / volume per $selectedUnit",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = palette.textSecondary
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -645,14 +649,14 @@ private fun PurchaseFormContent(
                 OneUiTextField(
                     value = if (effectiveWeightUnknown) "" else netWeightText,
                     onValueChange = { netWeightText = it },
-                    placeholder = if (effectiveWeightUnknown) "Unknown" else "e.g. 750",
+                    placeholder = if (effectiveWeightUnknown) "Weight unknown" else "e.g. 750",
                     enabled = !effectiveWeightUnknown,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.1f)
                         .testTag("input_purchase_net_weight")
                 )
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(0.9f)) {
                     OneUiPickerField(
                         label = null,
                         pickerTitle = "Net weight / volume unit",
@@ -667,9 +671,14 @@ private fun PurchaseFormContent(
 
             if (!effectiveWeightUnknown && recentPackWeights.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Recent pack weights",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     recentPackWeights.forEach { (wVal, wUnit) ->
                         val chipLabel = "${LedgerMath.formatQuantity(wVal)} $wUnit"
@@ -714,14 +723,74 @@ private fun PurchaseFormContent(
             } else if (!effectiveWeightUnknown && (effectiveNetWeight == null || effectiveNetWeight <= 0.0)) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Enter pack weight/volume or toggle Weight unknown",
+                    text = "Enter pack weight/volume or turn on Weight unknown below",
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textSecondary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
+            val amberBorder = palette.accentAmber.copy(alpha = if (palette.isDark) 0.58f else 0.48f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("toggle_weight_unknown")
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (effectiveWeightUnknown) amberSoft else palette.bgInput)
+                    .border(
+                        1.dp,
+                        if (effectiveWeightUnknown) amberBorder else palette.glassBorder,
+                        RoundedCornerShape(14.dp)
+                    )
+                    .clickable { weightUnknown = !weightUnknown }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Scale,
+                        contentDescription = null,
+                        tint = if (effectiveWeightUnknown) palette.accentAmber else palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Weight unknown",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (effectiveWeightUnknown) palette.accentAmber else palette.textPrimary
+                        )
+                        Text(
+                            text = "Tracks dues only; skips unit-rate inflation",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = effectiveWeightUnknown,
+                    onCheckedChange = { weightUnknown = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.onAccent,
+                        checkedTrackColor = palette.accentAmber,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.glassSubCard,
+                        uncheckedBorderColor = palette.glassBorder
+                    )
                 )
             }
         }
     }
 
+    val parsedAmountPreview = amountText.toDoubleOrNull() ?: 0.0
     GlassSubCard(modifier = Modifier.fillMaxWidth()) {
         Text("Automatically calculated unit rate", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
         Spacer(modifier = Modifier.height(2.dp))
@@ -738,6 +807,13 @@ private fun PurchaseFormContent(
                     text = "Weight unknown — excluded from unit-rate inflation",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = palette.accentAmber
+                )
+            }
+            parsedAmountPreview <= 0.0 -> {
+                Text(
+                    text = "Enter amount to preview rate per ${liveNorm.baseLabel}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = palette.textMuted
                 )
             }
             else -> {
@@ -883,7 +959,7 @@ private fun PurchaseFormContent(
     OneUiPrimaryButton(
         text = when {
             existing != null -> "Update purchase"
-            autoPendingOnSave -> "Save as awaiting bill"
+            effectivePricePending -> "Save as awaiting bill"
             else -> "Save purchase"
         },
         enabled = canSubmit,
