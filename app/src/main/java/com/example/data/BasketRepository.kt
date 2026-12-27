@@ -112,27 +112,63 @@ class BasketRepository(
         val previous = dao.findPurchaseById(purchase.id)
         val previousLinkedPayId = purchase.linkedPaymentId.ifBlank { previous?.linkedPaymentId.orEmpty() }
 
-        val finalPurchase = if (purchase.storeId.isBlank()) {
+        val effectivePackWeight = purchase.effectivePackWeight
+        val effectivePackUnit = purchase.effectivePackUnit
+        val effectiveBaseQty = if (purchase.hasExactWeight && effectivePackWeight != null && purchase.quantity > 0.0) {
+            purchase.quantity * effectivePackWeight
+        } else null
+
+        val normalizedPurchase = purchase.copy(
+            netWeightValue = if (purchase.hasExactWeight) effectivePackWeight else null,
+            netWeightUnit = if (purchase.hasExactWeight) effectivePackUnit else "",
+            packWeight = if (purchase.hasExactWeight) effectivePackWeight else null,
+            packUnit = if (purchase.hasExactWeight && effectivePackUnit.isNotBlank()) effectivePackUnit else null,
+            baseQty = effectiveBaseQty
+        )
+
+        val finalPurchase = if (normalizedPurchase.isAwaitingPrice && normalizedPurchase.storeId.isNotBlank()) {
             if (previousLinkedPayId.isNotBlank()) {
                 dao.deletePayment(previousLinkedPayId)
             }
-            purchase.copy(isPaid = true, linkedPaymentId = "")
-        } else if (purchase.isPaid) {
+            normalizedPurchase.copy(
+                amount = 0.0,
+                isPaid = false,
+                linkedPaymentId = "",
+                priceStatus = PurchaseEntity.PRICE_STATUS_AWAITING
+            )
+        } else if (normalizedPurchase.storeId.isBlank()) {
+            if (previousLinkedPayId.isNotBlank()) {
+                dao.deletePayment(previousLinkedPayId)
+            }
+            normalizedPurchase.copy(
+                isPaid = true,
+                linkedPaymentId = "",
+                priceStatus = PurchaseEntity.PRICE_STATUS_PRICED
+            )
+        } else if (normalizedPurchase.isPaid) {
             val payId = previousLinkedPayId.ifBlank { LedgerMath.uid("pay") }
             dao.upsertPayment(
                 PaymentEntity(
                     id = payId,
-                    storeId = purchase.storeId,
-                    date = purchase.date,
-                    amount = purchase.amount
+                    storeId = normalizedPurchase.storeId,
+                    date = normalizedPurchase.date,
+                    amount = normalizedPurchase.amount
                 )
             )
-            purchase.copy(isPaid = true, linkedPaymentId = payId)
+            normalizedPurchase.copy(
+                isPaid = true,
+                linkedPaymentId = payId,
+                priceStatus = PurchaseEntity.PRICE_STATUS_PRICED
+            )
         } else {
             if (previousLinkedPayId.isNotBlank()) {
                 dao.deletePayment(previousLinkedPayId)
             }
-            purchase.copy(isPaid = false, linkedPaymentId = "")
+            normalizedPurchase.copy(
+                isPaid = false,
+                linkedPaymentId = "",
+                priceStatus = PurchaseEntity.PRICE_STATUS_PRICED
+            )
         }
 
         dao.upsertPurchase(finalPurchase)
@@ -142,6 +178,30 @@ class BasketRepository(
         if (finalPurchase.date.isNotBlank()) {
             settingsStore.setLastPurchaseDate(finalPurchase.date)
         }
+    }
+
+    /**
+     * Atomically settles pending khata purchases.
+     * Settled items transition to priced + unpaid store credit only—NEVER creating PaymentEntity records.
+     */
+    suspend fun settlePendingPurchases(settled: List<PurchaseEntity>) {
+        if (settled.isEmpty()) return
+        val prepared = settled.map { p ->
+            val pw = if (p.hasExactWeight) p.effectivePackWeight else null
+            val pu = if (p.hasExactWeight) p.effectivePackUnit else ""
+            val bq = if (pw != null && p.quantity > 0.0) p.quantity * pw else null
+            p.copy(
+                priceStatus = PurchaseEntity.PRICE_STATUS_PRICED,
+                isPaid = p.storeId.isBlank(),
+                linkedPaymentId = "",
+                netWeightValue = pw,
+                netWeightUnit = pu,
+                packWeight = pw,
+                packUnit = pu.ifBlank { null },
+                baseQty = bq
+            )
+        }
+        dao.upsertPurchases(prepared)
     }
 
     suspend fun deletePurchase(id: String) {

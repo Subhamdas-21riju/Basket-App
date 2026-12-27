@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Analytics
@@ -109,24 +111,29 @@ fun AboutAppScreen(
     val features = remember {
         listOf(
             FeatureGuideItem(
+                Icons.AutoMirrored.Rounded.ReceiptLong,
+                "Two-Stage Kirana Khata (Awaiting Bill) — v 2.0",
+                "Log product pack weights on delivery day with 'Price pending' ON (whenever a store is selected) and settle exact prices weeks later when your physical khata returns. Pending entries show an amber Pending badge and stay strictly excluded from spending, dues, budgets, and price charts until settled. Tap the 'X items awaiting bill' banner in Months, Stores, or Menu → Awaiting Bills to open the Settle Khata sheet with live unit-rate previews, shrinkflation delta alerts, and a sticky Entered Total cross-check footer."
+            ),
+            FeatureGuideItem(
                 Icons.Rounded.ShoppingBasket,
                 "Full-Screen Add Purchase & Paid/Unpaid Toggle",
-                "Opens Add and Edit Purchase in a spacious full-screen view. Includes an ON/OFF Paid/Unpaid switch right next to the 'Brought from' store selector (ON records the store payment automatically as Paid; OFF logs it as Unpaid in store dues). Leaving 'Brought from' unselected counts the purchase as Cash Paid with zero due."
+                "Opens Add and Edit Purchase in a spacious full-screen view. Includes an ON/OFF Paid/Unpaid switch right next to the 'Brought from' store selector (ON records the store payment automatically as Paid; OFF logs it as Unpaid in store dues). Leaving 'Brought from' unselected counts the purchase as Cash Paid with zero due and requires an immediate amount."
+            ),
+            FeatureGuideItem(
+                Icons.Rounded.Straighten,
+                "Scale Units, Recent Weight Quick-Chips & Weight Unknown",
+                "Create custom scale/container units (pack, carton, lot, etc.) under Settings → Customization → Scale Unit. Picking a scale unit reveals pack-weight inputs plus up to 3 tappable recent pack-weight quick-chips from past purchases, an inline unit-consistency hint if the base unit family differs, and an optional 'Weight unknown' toggle when a label is missing (tracks rupees in spending/dues while excluding from inflation math). Unit rates normalize g to kg (displaying per 100 g below 1000 g) and ml to L everywhere."
             ),
             FeatureGuideItem(
                 Icons.Rounded.DashboardCustomize,
                 "Home Top-Right Priority Button & Customizable Overview",
-                "Shows a round, icon-only Priority shortcut button in the top-right corner of Home for instant access to any Menu tile configured under Settings → Customization → Choose Priority. Also lets you set the Home top spending panel timeframe (Current month, Previous month, This quarter, or This year) and view red positive-only Price Increase totals over 1 Month or 3 Months."
-            ),
-            FeatureGuideItem(
-                Icons.Rounded.Straighten,
-                "Scale Units & Net Weight/Volume Tracking",
-                "Create custom scale/container units (packet, carton, lot, etc.) under Settings → Customization → Scale Unit. Selecting a scale unit in Add Purchase reveals an optional net weight/volume input and unit selector (Kg, g, Lit, ml, piece, etc.) to accurately normalize unit prices across different package sizes."
+                "Shows a round, icon-only Priority shortcut button in the top-right corner of Home for instant access to any Menu tile (including Awaiting Bills) configured under Settings → Customization → Choose Priority. Also lets you set the Home top spending panel timeframe and view red positive-only Price Increase totals over 1 Month or 3 Months."
             ),
             FeatureGuideItem(
                 Icons.Rounded.CurrencyRupee,
                 "Monthly Ledger & Carried-Forward Balance",
-                "Tracks monthly spending, recorded store payments, Cash Paid entries, and carries unpaid balances or advance credits into future months automatically."
+                "Tracks monthly spending, recorded store payments, Cash Paid entries, and carries unpaid balances or advance credits into future months automatically. Settling awaiting bills updates itemized Purchase History and Store Dues only—never auto-creating Payment Records."
             ),
             FeatureGuideItem(
                 Icons.Rounded.AccountBalance,
@@ -136,22 +143,22 @@ fun AboutAppScreen(
             FeatureGuideItem(
                 Icons.Rounded.Storefront,
                 "Stores Yearly Spend, Custom Categories & Monthly Drill-Down",
-                "View every store's total spending for this year at a glance. Tap a store to browse month-by-month totals, tap a month to see its purchases, and tap + in the top-right corner to add a purchase directly for that store and month. Add custom Store Categories anytime using the + button when adding or editing a store."
+                "View every store's total spending for this year at a glance. Tap a store to browse month-by-month totals, tap a month to see its purchases and awaiting bills banner, and tap + in the top-right corner to add a purchase directly for that store and month. Add custom Store Categories anytime using + when adding or editing a store."
             ),
             FeatureGuideItem(
                 Icons.Rounded.PictureAsPdf,
                 "Months Store Filter & Filtered PDF Export",
-                "Open any month, filter purchases by All stores, a specific store, or Cash paid using the top selector bar, and tap Download PDF to export that exact filtered statement as a multi-page A4 PDF."
+                "Open any month, filter purchases by All stores, a specific store, or Cash paid using the top selector bar, settle pending khata items from the top banner, and tap Download PDF to export that exact filtered statement as a multi-page A4 PDF."
             ),
             FeatureGuideItem(
                 Icons.Rounded.Analytics,
                 "Swipeable Spending Graph, Price History & Store Donut Chart",
-                "Swipe horizontally across all recorded months in the Monthly Spending bar graph (6 months visible per frame), inspect normalized unit trends in the Product Price History panel (4th panel), and explore store distribution in the Store Expenses Donut Chart (5th panel) across Total, This month, and Previous months."
+                "Swipe horizontally across all recorded months in the Monthly Spending bar graph (6 months visible per frame), inspect normalized unit trends in the Product Price History panel (4th panel, built exclusively from priced & exact-weight entries), and explore store distribution in the Store Expenses Donut Chart (5th panel)."
             ),
             FeatureGuideItem(
                 Icons.Rounded.Search,
                 "All-Products Price Watch with Search Bar",
-                "Price Watch automatically displays every registered product with previous vs. latest normalized unit prices and a built-in search bar at the top—no manual adding needed."
+                "Price Watch automatically displays every registered product with previous vs. latest normalized unit prices (excluding awaiting-bill and unknown-weight entries) and a built-in search bar at the top."
             ),
             FeatureGuideItem(
                 Icons.Rounded.CalendarMonth,
@@ -171,7 +178,7 @@ fun AboutAppScreen(
             FeatureGuideItem(
                 Icons.Rounded.Lock,
                 "100% Offline Privacy & Full Backups",
-                "All records stay privately on your device with full JSON backup/restore (including scale units, custom store categories, and preferences) and CSV spreadsheet export."
+                "All records stay privately on your device with full JSON backup/restore and CSV spreadsheet export—including priceStatus, packWeight, packUnit, baseQty, and weightConfidence fields with backward-compatible import migration."
             )
         )
     }
@@ -180,43 +187,48 @@ fun AboutAppScreen(
         listOf(
             ManualStepItem(
                 "01",
-                "Full-Screen Add Purchase, Paid/Unpaid Switch & Net Weight",
-                "Tap 'Add purchase +' at the bottom of Home to open the full-screen purchase entry view. Enter the product name, quantity, and amount. Selecting a scale unit (like packet, carton, or lot) reveals optional Net weight / volume fields so Basket normalizes prices across package sizes (such as 500g vs 250g packets). Choose a store under 'Brought from' and flip the side toggle ON for Paid (auto-logs payment) or OFF for Unpaid, or leave 'Brought from' as None to count it as Cash Paid."
+                "Delivery-Day Logging, Pack Weights & Price Pending",
+                "Tap 'Add purchase +' at the bottom of Home. Enter the product name and quantity. Selecting a scale unit (pack, carton, lot, or custom units) shows up to 3 recent pack-weight quick-chips from prior buys—enter the net weight or toggle 'Weight unknown' if no label is available, and watch for any unit-consistency hint if the unit family changed. With a store selected under 'Brought from', flip 'Price pending' ON (or leave Amount blank) to log the delivery now without a price, or enter an Amount and use the Paid/Unpaid toggle. Purchases without a store are Cash Paid and always require an amount."
             ),
             ManualStepItem(
                 "02",
+                "Settle Kirana Khata & Catch Shrinkflation",
+                "Pending deliveries display an amber 'Pending' badge in Home Recent Purchases, Months, Stores, and Menu → Awaiting Bills, and count ₹0 toward spending, dues, and charts. When your physical khata returns, tap the frosted-glass 'X items awaiting bill' banner in Months, Stores, or Menu → Awaiting Bills to open Settle Khata. Adjust pack weight or 'Weight unknown' if needed, enter exact ₹ amounts to preview live normalized unit prices (₹/kg or ₹/100 g, ₹/L) and red/green price changes vs. the last exact entry, verify the sticky Entered Total footer, and tap 'Save Entered Bills'. Blank rows stay awaiting for partial settlement."
+            ),
+            ManualStepItem(
+                "03",
                 "Home Priority Button & Customizable Overview",
                 "Tap the round icon-only Priority button in the top-right corner of Home to jump straight into your chosen Menu section (configured in Settings → Customization → Choose Priority). Visit Menu → Settings → Home & Overview to pick the Home top spending timeframe (Current month, Previous month, This quarter, or This year) and the 1 Month or 3 Months window for the red Price Increase tile."
             ),
             ManualStepItem(
-                "03",
-                "Explore Stores, Custom Categories & Monthly Drill-Down",
-                "Open Menu → Stores to add or edit stores and view each store's yearly spending on the right. Tap any store to view its monthly spending list, then tap a month to see that store's purchases for that month and tap the + icon in the top-right corner to add a purchase directly to that store and month. To add a new Store Category, tap + right next to the Store Category selector when creating or editing a store."
-            ),
-            ManualStepItem(
                 "04",
-                "Track Combined Payment Records & Store Dues",
-                "Open Menu → Payment records to view every store's Total Purchase, Total Paid, and Dues in one place. Switch between All, Dues, and Settled filters, tap 'Pay due' to settle a balance quickly, or tap any store card to open its full 'All payments' history."
+                "Explore Stores, Custom Categories & Monthly Drill-Down",
+                "Open Menu → Stores to add or edit stores and view each store's yearly spending on the right. Tap any store to view its monthly spending list, then tap a month to see that store's purchases and awaiting bills banner, or tap + in the top-right corner to add a purchase directly to that store and month. To add a new Store Category, tap + right next to the Store Category selector when creating or editing a store."
             ),
             ManualStepItem(
                 "05",
-                "Filter a Month by Store & Download PDF",
-                "Go to the Months tab and open any month. Use the Store selector bar at the top to filter by All stores, a specific store, or Cash paid, then tap 'Download PDF' in the top-right corner to export that exact filtered view as an A4 PDF."
+                "Track Combined Payment Records & Store Dues",
+                "Open Menu → Payment records to view every store's Total Purchase, Total Paid, and Dues in one place. Switch between All, Dues, and Settled filters, tap 'Pay due' to settle a balance quickly, or tap any store card to open its full 'All payments' history. Settling pending khata items updates Store Dues automatically without touching Payment Records."
             ),
             ManualStepItem(
                 "06",
-                "Read Analysis Graphs & Search Price Watch",
-                "In Analysis, swipe left or right across the Monthly Spending bar graph to browse all recorded months (6 months fit on screen at once). Scroll down to view Product Price History (4th panel) and the Store Expenses Donut Chart (5th panel), where you can switch between Total, This month, and Previous months. Open Menu → Price Watch to search and track normalized prices across all registered products."
+                "Filter a Month by Store & Download PDF",
+                "Go to the Months tab and open any month. Use the Store selector bar at the top to filter by All stores, a specific store, or Cash paid, settle any pending items via the top banner, or tap 'Download PDF' in the top-right corner to export that exact filtered view as an A4 PDF."
             ),
             ManualStepItem(
                 "07",
+                "Read Analysis Graphs & Search Price Watch",
+                "In Analysis, swipe left or right across the Monthly Spending bar graph to browse all recorded months (6 months fit on screen at once). Scroll down to view Product Price History (4th panel) and the Store Expenses Donut Chart (5th panel). Only settled entries with exact weights feed Product Price History, Price Watch, and Price Increase inflation numbers. Open Menu → Price Watch to search and track normalized prices across all registered products."
+            ),
+            ManualStepItem(
+                "08",
                 "Choose Priority, Scale Units, Default Date & Themes",
                 "Go to Menu → Settings → Customization to select which Menu tile appears in Home's top-right Priority button ('Choose Priority'), add custom Scale Units via +, choose 'Today as default date' or 'Last chosen date as default date', or manage Units & Categories. Switch System/Dark/Light mode and 7 accent colors (including Black & White) under Preferences."
             ),
             ManualStepItem(
-                "08",
+                "09",
                 "Backup & Restore Your Ledger",
-                "Open Menu → Settings → Export Data to save a complete .json backup or a .csv spreadsheet. Tap Import File anytime to restore all purchases, stores, payments, scale units, Priority setting, and preferences on a new device."
+                "Open Menu → Settings → Export Data to save a complete .json backup or a .csv spreadsheet (preserving pending khata status and pack-weight metadata). Tap Import File anytime to restore all purchases, stores, payments, scale units, Priority setting, and preferences on a new device—older backups safely default to priced and exact weight."
             )
         )
     }
@@ -253,7 +265,7 @@ fun AboutAppScreen(
                             style = MaterialTheme.typography.headlineMedium,
                             color = palette.textPrimary
                         )
-                        OneUiBadge(text = "v${BuildConfig.VERSION_NAME}", tone = BadgeTone.MINT)
+                        OneUiBadge(text = "v ${BuildConfig.VERSION_NAME}", tone = BadgeTone.MINT)
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -355,6 +367,7 @@ fun AboutAppScreen(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("about_tab_${tab.name.lowercase()}")
                         .clip(CircleShape)
                         .background(bg)

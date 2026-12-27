@@ -17,8 +17,39 @@ data class PurchaseEntity(
     val netWeightValue: Double? = null,
     val netWeightUnit: String = "",
     val isPaid: Boolean = false,
-    val linkedPaymentId: String = ""
-)
+    val linkedPaymentId: String = "",
+    val priceStatus: String = PRICE_STATUS_PRICED,
+    val packWeight: Double? = null,
+    val packUnit: String? = null,
+    val baseQty: Double? = null,
+    val weightConfidence: String = WEIGHT_CONFIDENCE_EXACT
+) {
+    val isAwaitingPrice: Boolean
+        get() = priceStatus == PRICE_STATUS_AWAITING
+
+    val isPriced: Boolean
+        get() = priceStatus != PRICE_STATUS_AWAITING
+
+    val hasExactWeight: Boolean
+        get() = weightConfidence != WEIGHT_CONFIDENCE_UNKNOWN
+
+    val effectivePackWeight: Double?
+        get() = (packWeight ?: netWeightValue)?.takeIf { it > 0.0 }
+
+    val effectivePackUnit: String
+        get() = (packUnit?.takeIf { it.isNotBlank() } ?: netWeightUnit).trim()
+
+    val effectiveBaseQty: Double?
+        get() = baseQty?.takeIf { it > 0.0 }
+            ?: effectivePackWeight?.let { pw -> if (quantity > 0.0) quantity * pw else null }
+
+    companion object {
+        const val PRICE_STATUS_PRICED = "priced"
+        const val PRICE_STATUS_AWAITING = "awaiting_price"
+        const val WEIGHT_CONFIDENCE_EXACT = "exact"
+        const val WEIGHT_CONFIDENCE_UNKNOWN = "unknown"
+    }
+}
 
 @Entity(tableName = "products")
 data class ProductEntity(
@@ -180,6 +211,7 @@ enum class PriorityMenuTile(
     BUDGETS("budgets", "Budgets", "Monthly & category spending limits"),
     PRICE_WATCH("price_watch", "Price Watch", "Search & track all product prices"),
     REMINDERS("reminders", "Reminders", "Payment and shopping alerts"),
+    AWAITING_BILLS("awaiting_bills", "Awaiting Bills", "Pending khata items awaiting bill"),
     SETTINGS("settings", "Settings", "Themes, scale units, dates & backup");
 
     companion object {
@@ -187,7 +219,7 @@ enum class PriorityMenuTile(
     }
 }
 
-fun defaultScaleUnits(): List<String> = listOf("packet", "carton", "lot")
+fun defaultScaleUnits(): List<String> = listOf("pack", "packet", "carton", "lot")
 
 fun defaultStoreCategories(): List<String> = listOf(
     "Supermarket",

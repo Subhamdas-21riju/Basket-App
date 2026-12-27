@@ -84,9 +84,10 @@ fun AnalysisTabScreen(
     val sym = data.settings.currencySymbol
     val curYM = remember { LedgerMath.currentMonthKey() }
     val groups = remember(data.purchases) { LedgerMath.groupPurchasesByMonth(data.purchases) }
-    val totalSpending = remember(data.purchases) { data.purchases.sumOf { it.amount } }
-    val monthlyAvg = if (groups.isNotEmpty()) totalSpending / groups.size else 0.0
-    val highestMonth = groups.maxOfOrNull { it.total } ?: 0.0
+    val pricedGroups = remember(groups) { groups.filter { g -> g.items.any { it.isPriced } } }
+    val totalSpending = remember(data.purchases) { data.purchases.filter { it.isPriced }.sumOf { it.amount } }
+    val monthlyAvg = if (pricedGroups.isNotEmpty()) totalSpending / pricedGroups.size else 0.0
+    val highestMonth = pricedGroups.maxOfOrNull { it.total } ?: 0.0
 
     val allMonthsChrono = remember(groups) { groups.reversed() }
     val spansMultiYear = remember(allMonthsChrono) {
@@ -105,7 +106,7 @@ fun AnalysisTabScreen(
     }
 
     val productsWithHistory = remember(allProductNames, data.purchases) {
-        allProductNames.filter { LedgerMath.getProductPurchases(it, data.purchases).isNotEmpty() }
+        allProductNames.filter { LedgerMath.getExactPricedProductPurchases(it, data.purchases).isNotEmpty() }
     }
 
     val effectiveProduct = when {
@@ -516,15 +517,16 @@ private fun StoreExpensesDonutPanel(
     }
 
     val periodPurchases = remember(data.purchases, selectedPeriod, curYM) {
+        val priced = data.purchases.filter { it.isPriced }
         when {
-            selectedPeriod == "total" -> data.purchases
-            selectedPeriod == "this_month" -> data.purchases.filter { it.date.startsWith(curYM) }
-            selectedPeriod == "previous_months" -> data.purchases.filter { it.date.length >= 7 && it.date.take(7) < curYM }
+            selectedPeriod == "total" -> priced
+            selectedPeriod == "this_month" -> priced.filter { it.date.startsWith(curYM) }
+            selectedPeriod == "previous_months" -> priced.filter { it.date.length >= 7 && it.date.take(7) < curYM }
             selectedPeriod.startsWith("month:") -> {
                 val ym = selectedPeriod.removePrefix("month:")
-                data.purchases.filter { it.date.startsWith(ym) }
+                priced.filter { it.date.startsWith(ym) }
             }
-            else -> data.purchases
+            else -> priced
         }
     }
 
@@ -741,11 +743,11 @@ fun PriceHistoryChartBlock(
     }
 
     val purchases = remember(selectedName, data.purchases) {
-        LedgerMath.getProductPurchases(selectedName, data.purchases)
+        LedgerMath.getExactPricedProductPurchases(selectedName, data.purchases)
     }
     if (purchases.isEmpty()) {
         Text(
-            text = "No purchase records for $selectedName.",
+            text = "No priced exact-weight history for $selectedName yet.",
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary,
             modifier = Modifier.padding(vertical = 10.dp)
@@ -753,13 +755,16 @@ fun PriceHistoryChartBlock(
         return
     }
 
-    val points = remember(purchases, data.units) {
-        purchases.map { p ->
-            val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
-            Triple(p.date, norm.unitPrice, norm.baseLabel)
+    val rawPoints = remember(purchases, data.units) {
+        purchases.map { p -> p.date to LedgerMath.computeNormalizedUnitPrice(p, data.units) }
+    }
+    val baseLabel = rawPoints.last().second.baseLabel
+    val points = remember(rawPoints, baseLabel) {
+        rawPoints.map { (date, norm) ->
+            val aligned = LedgerMath.convertPriceToTargetBase(norm, baseLabel) ?: norm.unitPrice
+            Triple(date, aligned, baseLabel)
         }
     }
-    val baseLabel = points.last().third
     val minVal = points.minOf { it.second }
     val maxVal = points.maxOf { it.second }
     val latestVal = points.last().second
@@ -945,9 +950,11 @@ fun AllPriceChangesScreen(
     val sym = data.settings.currencySymbol
     val rows = remember(data.purchases, data.units) {
         data.purchases
+            .filter { it.isPriced && it.hasExactWeight && it.amount > 0.0 }
             .map { it.productName.trim() }
             .distinctBy { it.lowercase() }
             .map { name -> name to LedgerMath.getProductUnitComparison(name, data.purchases, data.units) }
+            .filter { it.second.latestPurchase != null }
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {

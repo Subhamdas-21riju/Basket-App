@@ -258,7 +258,13 @@ object MonthPdfGenerator {
                         if (rowOnPage % 2 == 1) {
                             canvas.drawRect(MARGIN_H, cursorY, MARGIN_H + contentWidth, cursorY + rowHeight, zebraPaint)
                         }
-                        val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                        val rateText = if (p.isAwaitingPrice || !p.hasExactWeight) {
+                            "—"
+                        } else {
+                            val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                            "${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel}"
+                        }
+                        val amountText = if (p.isAwaitingPrice) "Pending" else LedgerMath.fmtMoney(p.amount, sym)
                         val storeName = storeMap[p.storeId]?.name ?: "Cash paid"
                         val baseY = cursorY + 14.5f
 
@@ -271,13 +277,13 @@ object MonthPdfGenerator {
                             cellMutedPaint
                         )
                         canvas.drawText(
-                            fitText("${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel}", 80f, cellMutedPaint),
+                            fitText(rateText, 80f, cellMutedPaint),
                             colRate,
                             baseY,
                             cellMutedPaint
                         )
                         canvas.drawText(fitText(storeName, 76f, cellMutedPaint), colStore, baseY, cellMutedPaint)
-                        canvas.drawText(LedgerMath.fmtMoney(p.amount, sym), colAmountRight, baseY, cellRightBoldPaint)
+                        canvas.drawText(amountText, colAmountRight, baseY, cellRightBoldPaint)
 
                         canvas.drawLine(MARGIN_H, cursorY + rowHeight, MARGIN_H + contentWidth, cursorY + rowHeight, dividerPaint)
                         cursorY += rowHeight

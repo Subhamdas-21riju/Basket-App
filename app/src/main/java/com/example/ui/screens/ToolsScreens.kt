@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.AccentColor
 import com.example.data.model.BasketDataSnapshot
@@ -137,7 +138,7 @@ fun PaymentRecordsScreen(
 
     val storeRows = remember(data.stores, data.purchases, data.payments) {
         data.stores.map { store ->
-            val purchased = data.purchases.filter { it.storeId == store.id }.sumOf { it.amount }
+            val purchased = data.purchases.filter { it.storeId == store.id && it.isPriced }.sumOf { it.amount }
             val pays = data.payments.filter { it.storeId == store.id }
             val paid = pays.sumOf { it.amount }
             val net = purchased - paid
@@ -829,7 +830,7 @@ fun BudgetsScreen(
     val sym = data.settings.currencySymbol
     val curYM = remember { LedgerMath.currentMonthKey() }
     val monthSpent = remember(data.purchases, curYM) {
-        data.purchases.filter { it.date.startsWith(curYM) }.sumOf { it.amount }
+        data.purchases.filter { it.date.startsWith(curYM) && it.isPriced }.sumOf { it.amount }
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -856,7 +857,7 @@ fun BudgetsScreen(
                 } else {
                     val catProdNames = data.products.filter { it.categoryId == b.categoryId }.map { it.name.lowercase() }.toSet()
                     data.purchases.filter {
-                        it.date.startsWith(curYM) && (it.categoryId == b.categoryId || catProdNames.contains(it.productName.lowercase()))
+                        it.date.startsWith(curYM) && it.isPriced && (it.categoryId == b.categoryId || catProdNames.contains(it.productName.lowercase()))
                     }.sumOf { it.amount }
                 }
                 val remaining = b.amount - spent
@@ -1794,7 +1795,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text("About App", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                        Text("All features, user manual & GitHub", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                        Text("v ${BuildConfig.VERSION_NAME} • All features, user manual & GitHub", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 }
                 Icon(

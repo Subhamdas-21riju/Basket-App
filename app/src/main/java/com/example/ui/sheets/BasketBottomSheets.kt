@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -68,6 +69,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.BasketDataSnapshot
 import com.example.data.model.DefaultDateMode
+import com.example.data.model.PurchaseEntity
 import com.example.domain.LedgerMath
 import com.example.ui.components.AmbientMintBackdrop
 import com.example.ui.components.GlassListRow
@@ -98,6 +100,15 @@ fun BasketSheetHost(
 ) {
     if (sheet == null) return
     val palette = BasketThemeTokens.palette
+
+    if (sheet is BasketSheet.SettleKhata) {
+        SettleKhataModalSheet(
+            sheet = sheet,
+            data = data,
+            viewModel = viewModel
+        )
+        return
+    }
 
     if (sheet is BasketSheet.PurchaseForm) {
         Dialog(
@@ -182,6 +193,7 @@ fun BasketSheetHost(
         is BasketSheet.PriceWatchForm -> "Add to Price Watch"
         is BasketSheet.ReminderForm -> if (sheet.existing != null) "Edit Reminder" else "Add Reminder"
         is BasketSheet.UnitForm -> if (sheet.existing != null) "Edit Unit" else "Add Unit"
+        is BasketSheet.SettleKhata -> "Settle Khata"
         is BasketSheet.ExportOptions -> "Export Data"
         is BasketSheet.ClearDataConfirm -> "Manage Data"
     }
@@ -255,6 +267,7 @@ fun BasketSheetHost(
                     is BasketSheet.PriceWatchForm -> PriceWatchFormContent(data, viewModel)
                     is BasketSheet.ReminderForm -> ReminderFormContent(sheet, viewModel)
                     is BasketSheet.UnitForm -> UnitFormContent(sheet, viewModel)
+                    is BasketSheet.SettleKhata -> Unit
                     is BasketSheet.ExportOptions -> ExportOptionsContent(
                         onExportJson = {
                             viewModel.closeSheet()
@@ -313,11 +326,11 @@ private fun PurchaseFormContent(
         mutableStateOf(existing?.unit ?: sheet.presetUnit.ifBlank { defaultUnit })
     }
     var netWeightText by remember(sheet) {
-        mutableStateOf(existing?.netWeightValue?.let { LedgerMath.formatQuantity(it) } ?: "")
+        mutableStateOf(existing?.effectivePackWeight?.let { LedgerMath.formatQuantity(it) } ?: "")
     }
     var netWeightUnit by remember(sheet) {
         mutableStateOf(
-            existing?.netWeightUnit?.takeIf { it.isNotBlank() }
+            existing?.effectivePackUnit?.takeIf { it.isNotBlank() }
                 ?: measurementUnitOptions.find { it.id.equals("g", ignoreCase = true) }?.id
                 ?: measurementUnitOptions.firstOrNull()?.id
                 ?: "g"
@@ -325,9 +338,12 @@ private fun PurchaseFormContent(
     }
     var amountText by remember(sheet) {
         mutableStateOf(
-            existing?.amount?.let { LedgerMath.formatQuantity(it) }
-                ?: sheet.presetAmount?.let { LedgerMath.formatQuantity(it) }
-                ?: ""
+            when {
+                existing != null && existing.isAwaitingPrice -> ""
+                existing != null -> LedgerMath.formatQuantity(existing.amount)
+                sheet.presetAmount != null -> LedgerMath.formatQuantity(sheet.presetAmount)
+                else -> ""
+            }
         )
     }
     var dateText by remember(sheet) { mutableStateOf(initialDate) }
@@ -352,6 +368,14 @@ private fun PurchaseFormContent(
             }
         )
     }
+    var pricePending by remember(sheet) {
+        mutableStateOf(
+            existing?.isAwaitingPrice == true && storeId.isNotBlank()
+        )
+    }
+    var weightUnknown by remember(sheet) {
+        mutableStateOf(existing?.hasExactWeight == false)
+    }
     var isPaid by remember(sheet) {
         mutableStateOf(
             when {
@@ -368,12 +392,26 @@ private fun PurchaseFormContent(
     var userToggledPaid by remember(sheet) { mutableStateOf(false) }
     var categoryId by remember(sheet) { mutableStateOf(existing?.categoryId ?: "") }
 
+    val effectivePricePending = storeId.isNotBlank() && pricePending
+
     val isScaleUnitSelected = remember(selectedUnit, scaleUnits) {
-        scaleUnits.any { it.equals(selectedUnit.trim(), ignoreCase = true) }
+        LedgerMath.isScaleUnit(selectedUnit, scaleUnits)
     }
 
-    val effectiveNetWeight = if (isScaleUnitSelected) netWeightText.toDoubleOrNull()?.takeIf { it > 0.0 } else null
+    val effectiveWeightUnknown = isScaleUnitSelected && weightUnknown
+    val effectiveNetWeight = if (isScaleUnitSelected && !effectiveWeightUnknown) {
+        netWeightText.toDoubleOrNull()?.takeIf { it > 0.0 }
+    } else null
     val effectiveNetUnit = if (effectiveNetWeight != null) netWeightUnit else ""
+
+    val recentPackWeights = remember(productName, data.purchases, isScaleUnitSelected) {
+        if (!isScaleUnitSelected) emptyList()
+        else LedgerMath.recentPackWeightsForProduct(productName, data.purchases, limit = 3)
+    }
+    val unitConsistencyHint = remember(productName, netWeightUnit, data.purchases, data.units, isScaleUnitSelected, effectiveWeightUnknown) {
+        if (!isScaleUnitSelected || effectiveWeightUnknown) null
+        else LedgerMath.previousExactUnitHint(productName, netWeightUnit, data.purchases, data.units)
+    }
 
     val suggestions = remember(productName, data.products) {
         val q = productName.trim().lowercase()
@@ -382,7 +420,7 @@ private fun PurchaseFormContent(
     }
 
     val liveNorm = LedgerMath.computeNormalizedUnitPrice(
-        amount = amountText.toDoubleOrNull() ?: 0.0,
+        amount = if (effectivePricePending) 0.0 else (amountText.toDoubleOrNull() ?: 0.0),
         quantity = quantityText.toDoubleOrNull() ?: 0.0,
         unitSymbol = selectedUnit,
         units = data.units,
@@ -394,7 +432,7 @@ private fun PurchaseFormContent(
         value = productName,
         onValueChange = { productName = it },
         label = "Product name",
-        placeholder = "e.g. Soya oil, Salt, Rice",
+        placeholder = "e.g. Refined oil, Salt, Rice",
         modifier = Modifier.testTag("input_purchase_product")
     )
 
@@ -408,6 +446,7 @@ private fun PurchaseFormContent(
             suggestions.forEach { prod ->
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(palette.bgPill)
                         .border(1.dp, palette.glassBorder, CircleShape)
@@ -435,18 +474,70 @@ private fun PurchaseFormContent(
             label = "Quantity",
             placeholder = "1",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.weight(0.9f)
+            modifier = Modifier.weight(0.85f)
         )
-        OneUiTextField(
-            value = amountText,
-            onValueChange = { amountText = it },
-            label = "Amount ($sym)",
-            placeholder = "0.00",
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier
-                .weight(1.1f)
-                .testTag("input_purchase_amount")
-        )
+        Column(modifier = Modifier.weight(1.15f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Amount ($sym)",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.textSecondary
+                )
+                if (storeId.isNotBlank()) {
+                    val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_price_pending")
+                            .clip(CircleShape)
+                            .background(if (effectivePricePending) amberSoft else palette.bgInput)
+                            .border(
+                                1.dp,
+                                if (effectivePricePending) palette.accentAmber else palette.glassBorder,
+                                CircleShape
+                            )
+                            .clickable {
+                                val next = !pricePending
+                                pricePending = next
+                                if (next) {
+                                    isPaid = false
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (effectivePricePending) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = palette.accentAmber,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Text(
+                            text = "Price pending",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (effectivePricePending) palette.accentAmber else palette.textSecondary
+                        )
+                    }
+                }
+            }
+            OneUiTextField(
+                value = if (effectivePricePending) "" else amountText,
+                onValueChange = { amountText = it },
+                placeholder = if (effectivePricePending) "Awaiting bill" else "0.00",
+                enabled = !effectivePricePending,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.testTag("input_purchase_amount")
+            )
+        }
     }
 
     Column {
@@ -464,11 +555,13 @@ private fun PurchaseFormContent(
                 val active = symText.equals(selectedUnit, ignoreCase = true)
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (active) palette.accentMint else palette.bgInput)
                         .border(1.dp, if (active) palette.accentMint else palette.glassBorder, CircleShape)
                         .clickable { selectedUnit = symText }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = symText,
@@ -479,29 +572,70 @@ private fun PurchaseFormContent(
             }
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(palette.bgInput)
                     .border(1.dp, palette.glassBorder, CircleShape)
                     .clickable { viewModel.openSheet(BasketSheet.UnitForm(returnToPurchase = true)) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text("+", style = MaterialTheme.typography.labelMedium, color = palette.accentMint)
             }
         }
     }
 
-    // Optional Net Weight / Volume row for Scale Units (packet, carton, lot, etc.)
+    // Net Weight / Volume row for Scale Units (pack, packet, carton, lot, etc.)
     AnimatedVisibility(
         visible = isScaleUnitSelected,
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically()
     ) {
         GlassSubCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Net weight / volume per $selectedUnit (Optional)",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = palette.textSecondary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Net weight / volume per $selectedUnit",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("toggle_weight_unknown")
+                        .clip(CircleShape)
+                        .background(if (effectiveWeightUnknown) amberSoft else palette.bgInput)
+                        .border(
+                            1.dp,
+                            if (effectiveWeightUnknown) palette.accentAmber else palette.glassBorder,
+                            CircleShape
+                        )
+                        .clickable { weightUnknown = !weightUnknown }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (effectiveWeightUnknown) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = palette.accentAmber,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        text = "Weight unknown",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (effectiveWeightUnknown) palette.accentAmber else palette.textSecondary
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -509,9 +643,10 @@ private fun PurchaseFormContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OneUiTextField(
-                    value = netWeightText,
+                    value = if (effectiveWeightUnknown) "" else netWeightText,
                     onValueChange = { netWeightText = it },
-                    placeholder = "e.g. 500",
+                    placeholder = if (effectiveWeightUnknown) "Unknown" else "e.g. 750",
+                    enabled = !effectiveWeightUnknown,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
                         .weight(1f)
@@ -524,10 +659,65 @@ private fun PurchaseFormContent(
                         selectedId = netWeightUnit,
                         selectedLabel = measurementUnitOptions.find { it.id.equals(netWeightUnit, ignoreCase = true) }?.id ?: netWeightUnit,
                         options = measurementUnitOptions,
-                        onSelect = { netWeightUnit = it },
+                        onSelect = { if (!effectiveWeightUnknown) netWeightUnit = it },
                         modifier = Modifier.testTag("picker_net_weight_unit")
                     )
                 }
+            }
+
+            if (!effectiveWeightUnknown && recentPackWeights.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    recentPackWeights.forEach { (wVal, wUnit) ->
+                        val chipLabel = "${LedgerMath.formatQuantity(wVal)} $wUnit"
+                        val isSelected = netWeightText == LedgerMath.formatQuantity(wVal) &&
+                            netWeightUnit.equals(wUnit, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("recent_pack_chip_${LedgerMath.formatQuantity(wVal)}_$wUnit")
+                                .clip(CircleShape)
+                                .background(if (isSelected) palette.accentMintSoft else palette.bgPill)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) palette.accentMint else palette.glassBorder,
+                                    CircleShape
+                                )
+                                .clickable {
+                                    netWeightText = LedgerMath.formatQuantity(wVal)
+                                    netWeightUnit = wUnit
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = chipLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isSelected) palette.accentMint else palette.textPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!unitConsistencyHint.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = unitConsistencyHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentAmber,
+                    modifier = Modifier.testTag("unit_consistency_hint")
+                )
+            } else if (!effectiveWeightUnknown && (effectiveNetWeight == null || effectiveNetWeight <= 0.0)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Enter pack weight/volume or toggle Weight unknown",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
             }
         }
     }
@@ -535,18 +725,36 @@ private fun PurchaseFormContent(
     GlassSubCard(modifier = Modifier.fillMaxWidth()) {
         Text("Automatically calculated unit rate", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
         Spacer(modifier = Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = LedgerMath.fmtMoney(liveNorm.unitPrice, sym, forceDecimals = true),
-                style = MaterialTheme.typography.headlineMedium,
-                color = palette.accentMint
-            )
-            Text(
-                text = "per ${liveNorm.baseLabel}",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(bottom = 2.dp)
-            )
+        when {
+            effectivePricePending -> {
+                Text(
+                    text = "Pending bill — rate will calculate once priced",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = palette.accentAmber
+                )
+            }
+            effectiveWeightUnknown -> {
+                Text(
+                    text = "Weight unknown — excluded from unit-rate inflation",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = palette.accentAmber
+                )
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = LedgerMath.fmtMoney(liveNorm.unitPrice, sym, forceDecimals = true),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.accentMint
+                    )
+                    Text(
+                        text = "per ${liveNorm.baseLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+            }
         }
     }
 
@@ -557,7 +765,11 @@ private fun PurchaseFormContent(
         modifier = Modifier.testTag("input_purchase_date")
     )
 
-    val effectiveIsPaid = if (storeId.isBlank()) true else isPaid
+    val effectiveIsPaid = when {
+        storeId.isBlank() -> true
+        effectivePricePending -> false
+        else -> isPaid
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -573,9 +785,17 @@ private fun PurchaseFormContent(
                 color = palette.textSecondary
             )
             Text(
-                text = if (effectiveIsPaid) "Paid" else "Unpaid",
+                text = when {
+                    effectivePricePending -> "Pending bill"
+                    effectiveIsPaid -> "Paid"
+                    else -> "Unpaid"
+                },
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                color = if (effectiveIsPaid) palette.accentMint else palette.accentRed
+                color = when {
+                    effectivePricePending -> palette.accentAmber
+                    effectiveIsPaid -> palette.accentMint
+                    else -> palette.accentRed
+                }
             )
         }
         Row(
@@ -594,6 +814,7 @@ private fun PurchaseFormContent(
                         val wasBlank = storeId.isBlank()
                         storeId = chosen
                         if (chosen.isBlank()) {
+                            pricePending = false
                             isPaid = true
                         } else if (wasBlank && !userToggledPaid) {
                             isPaid = false
@@ -617,6 +838,7 @@ private fun PurchaseFormContent(
             ) {
                 Switch(
                     checked = effectiveIsPaid,
+                    enabled = !effectivePricePending,
                     onCheckedChange = { checked ->
                         if (storeId.isBlank()) {
                             isPaid = true
@@ -650,24 +872,41 @@ private fun PurchaseFormContent(
         modifier = Modifier.testTag("picker_purchase_category")
     )
 
+    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+    val parsedQty = quantityText.toDoubleOrNull() ?: 0.0
+    val autoPendingOnSave = storeId.isNotBlank() && (effectivePricePending || (amountText.isBlank() && parsedAmount <= 0.0))
+    val amountRuleOk = autoPendingOnSave || parsedAmount > 0.0
+    val scaleWeightRuleOk = !isScaleUnitSelected || effectiveWeightUnknown || (effectiveNetWeight != null && effectiveNetWeight > 0.0)
+    val canSubmit = productName.isNotBlank() && parsedQty > 0.0 && amountRuleOk && scaleWeightRuleOk
+
     Spacer(modifier = Modifier.height(4.dp))
     OneUiPrimaryButton(
-        text = if (existing != null) "Update purchase" else "Save purchase",
-        enabled = productName.isNotBlank() && (amountText.toDoubleOrNull() ?: 0.0) > 0.0,
+        text = when {
+            existing != null -> "Update purchase"
+            autoPendingOnSave -> "Save as awaiting bill"
+            else -> "Save purchase"
+        },
+        enabled = canSubmit,
         modifier = Modifier.testTag("submit_purchase_button"),
         onClick = {
+            val saveAsPending = storeId.isNotBlank() && (effectivePricePending || amountText.isBlank() || parsedAmount <= 0.0)
+            if (saveAsPending && !pricePending) {
+                pricePending = true
+            }
             viewModel.savePurchase(
                 id = existing?.id,
                 productName = productName,
-                quantity = quantityText.toDoubleOrNull() ?: 1.0,
+                quantity = parsedQty,
                 unit = selectedUnit,
-                amount = amountText.toDoubleOrNull() ?: 0.0,
+                amount = if (saveAsPending) 0.0 else parsedAmount,
                 date = dateText,
                 storeId = storeId,
                 categoryId = categoryId,
                 netWeightValue = effectiveNetWeight,
                 netWeightUnit = effectiveNetUnit,
-                isPaid = effectiveIsPaid
+                isPaid = effectiveIsPaid,
+                priceStatus = if (saveAsPending) PurchaseEntity.PRICE_STATUS_AWAITING else PurchaseEntity.PRICE_STATUS_PRICED,
+                weightConfidence = if (effectiveWeightUnknown) PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN else PurchaseEntity.WEIGHT_CONFIDENCE_EXACT
             )
         }
     )

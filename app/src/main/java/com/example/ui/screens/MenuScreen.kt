@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Storefront
@@ -70,7 +71,7 @@ fun MenuTabScreen(
         var totalDue = 0.0
         var dueStoreCount = 0
         data.stores.forEach { st ->
-            val billed = data.purchases.filter { it.storeId == st.id }.sumOf { it.amount }
+            val billed = data.purchases.filter { it.storeId == st.id && it.isPriced }.sumOf { it.amount }
             val paid = data.payments.filter { it.storeId == st.id }.sumOf { it.amount }
             val due = max(0.0, billed - paid)
             if (due > 0.005) {
@@ -89,6 +90,13 @@ fun MenuTabScreen(
         "All store dues settled."
     }
 
+    val awaitingCount = remember(data.purchases) { data.purchases.count { it.isAwaitingPrice } }
+    val awaitingDesc = if (awaitingCount > 0) {
+        "$awaitingCount ${if (awaitingCount == 1) "item" else "items"} awaiting bill."
+    } else {
+        "Settle delivery logs when khata arrives."
+    }
+
     val gridTiles = listOf(
         MenuTileItem(BasketSubScreen.Products, "Products", "Manage products and price history.", Icons.Rounded.Inventory2, palette.accentBlue, "menu_products"),
         MenuTileItem(BasketSubScreen.Categories, "Categories", "Group items and organize shelves.", Icons.Rounded.LocalOffer, palette.accentMint, "menu_categories"),
@@ -101,6 +109,14 @@ fun MenuTabScreen(
             if (totalStoreDues > 0.005) palette.accentRed else palette.accentMint,
             "menu_payments",
             highlightDesc = totalStoreDues > 0.005
+        ),
+        MenuTileItem(
+            BasketSubScreen.AwaitingBills,
+            "Awaiting Bills",
+            awaitingDesc,
+            Icons.Rounded.ReceiptLong,
+            palette.accentAmber,
+            "menu_awaiting_bills"
         ),
         MenuTileItem(BasketSubScreen.ShoppingPlan, "Shopping Plan", cartDesc, Icons.Rounded.ShoppingBasket, palette.accentAmber, "menu_shopping_plan"),
         MenuTileItem(BasketSubScreen.Notes, "Notes", "Save lists, ideas and reminders.", Icons.Rounded.Description, palette.accentBlue, "menu_notes"),
@@ -127,6 +143,9 @@ fun MenuTabScreen(
                         onClick = { onOpenSubScreen(tile.screen) },
                         modifier = Modifier.weight(1f)
                     )
+                }
+                if (rowTiles.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))

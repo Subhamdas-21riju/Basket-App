@@ -65,6 +65,7 @@ sealed interface BasketSubScreen {
     data object Settings : BasketSubScreen
     data object AboutApp : BasketSubScreen
     data object Units : BasketSubScreen
+    data object AwaitingBills : BasketSubScreen
 }
 
 sealed interface BasketSheet {
@@ -92,9 +93,18 @@ sealed interface BasketSheet {
     data object PriceWatchForm : BasketSheet
     data class ReminderForm(val existing: ReminderEntity? = null) : BasketSheet
     data class UnitForm(val existing: UnitEntity? = null, val returnToPurchase: Boolean = false) : BasketSheet
+    data class SettleKhata(val storeIdFilter: String = "", val monthKeyFilter: String = "") : BasketSheet
     data object ExportOptions : BasketSheet
     data object ClearDataConfirm : BasketSheet
 }
+
+data class PendingBillSettlement(
+    val purchase: PurchaseEntity,
+    val enteredAmount: Double,
+    val packWeight: Double?,
+    val packUnit: String,
+    val weightUnknown: Boolean
+)
 
 data class BasketUiState(
     val data: BasketDataSnapshot = BasketDataSnapshot(),
@@ -219,32 +229,105 @@ class BasketViewModel(application: Application) : AndroidViewModel(application) 
         categoryId: String,
         netWeightValue: Double? = null,
         netWeightUnit: String = "",
-        isPaid: Boolean = false
+        isPaid: Boolean = false,
+        priceStatus: String = PurchaseEntity.PRICE_STATUS_PRICED,
+        weightConfidence: String = PurchaseEntity.WEIGHT_CONFIDENCE_EXACT
     ) {
         val cleanName = productName.trim()
-        if (cleanName.isBlank() || amount <= 0.0 || quantity <= 0.0) return
+        val effectiveStatus = if (storeId.isBlank()) {
+            PurchaseEntity.PRICE_STATUS_PRICED
+        } else if (priceStatus == PurchaseEntity.PRICE_STATUS_AWAITING || amount <= 0.0) {
+            PurchaseEntity.PRICE_STATUS_AWAITING
+        } else {
+            PurchaseEntity.PRICE_STATUS_PRICED
+        }
+        val effectiveAmount = if (effectiveStatus == PurchaseEntity.PRICE_STATUS_AWAITING) 0.0 else amount
+        if (cleanName.isBlank() || quantity <= 0.0) return
+        if (effectiveStatus == PurchaseEntity.PRICE_STATUS_PRICED && effectiveAmount <= 0.0) return
+
         val existing = id?.let { target -> uiState.value.data.purchases.find { it.id == target } }
-        val cleanNetVal = netWeightValue?.takeIf { it > 0.0 }
-        val cleanNetUnit = if (cleanNetVal != null) netWeightUnit.trim() else ""
+        val cleanConfidence = if (weightConfidence == PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN) {
+            PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN
+        } else {
+            PurchaseEntity.WEIGHT_CONFIDENCE_EXACT
+        }
+        val cleanPackWeight = if (cleanConfidence == PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN) {
+            null
+        } else {
+            netWeightValue?.takeIf { it > 0.0 }
+        }
+        val cleanPackUnit = if (cleanPackWeight != null) netWeightUnit.trim() else ""
+        val cleanBaseQty = cleanPackWeight?.let { quantity * it }
+
         val entity = PurchaseEntity(
             id = existing?.id ?: LedgerMath.uid("pur"),
             productName = cleanName,
             quantity = quantity,
             unit = unit.ifBlank { "Kg" },
-            amount = amount,
+            amount = effectiveAmount,
             date = date.ifBlank { LedgerMath.todayIso() },
             storeId = storeId,
             categoryId = categoryId,
             createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-            netWeightValue = cleanNetVal,
-            netWeightUnit = cleanNetUnit,
-            isPaid = if (storeId.isBlank()) true else isPaid,
-            linkedPaymentId = existing?.linkedPaymentId.orEmpty()
+            netWeightValue = cleanPackWeight,
+            netWeightUnit = cleanPackUnit,
+            isPaid = when {
+                effectiveStatus == PurchaseEntity.PRICE_STATUS_AWAITING -> false
+                storeId.isBlank() -> true
+                else -> isPaid
+            },
+            linkedPaymentId = if (effectiveStatus == PurchaseEntity.PRICE_STATUS_AWAITING) "" else existing?.linkedPaymentId.orEmpty(),
+            priceStatus = effectiveStatus,
+            packWeight = cleanPackWeight,
+            packUnit = cleanPackUnit.ifBlank { null },
+            baseQty = cleanBaseQty,
+            weightConfidence = cleanConfidence
         )
         viewModelScope.launch {
             repository.savePurchase(entity)
             closeSheet()
-            showToast(if (existing != null) "Purchase updated" else "Purchase saved")
+            val toast = when {
+                existing != null -> "Purchase updated"
+                effectiveStatus == PurchaseEntity.PRICE_STATUS_AWAITING -> "Saved as awaiting bill"
+                else -> "Purchase saved"
+            }
+            showToast(toast)
+        }
+    }
+
+    fun settlePendingBills(items: List<PendingBillSettlement>) {
+        val valid = items.filter { it.enteredAmount > 0.0 }
+        if (valid.isEmpty()) {
+            showToast("Enter an amount for at least one bill")
+            return
+        }
+        val updatedPurchases = valid.map { entry ->
+            val p = entry.purchase
+            val confidence = if (entry.weightUnknown) {
+                PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN
+            } else {
+                PurchaseEntity.WEIGHT_CONFIDENCE_EXACT
+            }
+            val cleanPw = if (entry.weightUnknown) null else entry.packWeight?.takeIf { it > 0.0 }
+            val cleanPu = if (cleanPw != null) entry.packUnit.trim() else ""
+            val cleanBaseQty = cleanPw?.let { p.quantity * it }
+            p.copy(
+                amount = entry.enteredAmount,
+                priceStatus = PurchaseEntity.PRICE_STATUS_PRICED,
+                isPaid = p.storeId.isBlank(),
+                linkedPaymentId = "",
+                netWeightValue = cleanPw,
+                netWeightUnit = cleanPu,
+                packWeight = cleanPw,
+                packUnit = cleanPu.ifBlank { null },
+                baseQty = cleanBaseQty,
+                weightConfidence = confidence
+            )
+        }
+        viewModelScope.launch {
+            repository.settlePendingPurchases(updatedPurchases)
+            closeSheet()
+            showToast("Saved ${updatedPurchases.size} ${if (updatedPurchases.size == 1) "bill" else "bills"}")
         }
     }
 

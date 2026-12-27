@@ -32,7 +32,7 @@ import com.example.data.model.UnitEntity
         ReminderEntity::class,
         UnitEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class BasketDatabase : RoomDatabase() {
@@ -56,13 +56,32 @@ abstract class BasketDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE purchases ADD COLUMN priceStatus TEXT NOT NULL DEFAULT 'priced'")
+                db.execSQL("ALTER TABLE purchases ADD COLUMN packWeight REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE purchases ADD COLUMN packUnit TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE purchases ADD COLUMN baseQty REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE purchases ADD COLUMN weightConfidence TEXT NOT NULL DEFAULT 'exact'")
+                db.execSQL(
+                    """
+                    UPDATE purchases
+                    SET packWeight = netWeightValue,
+                        packUnit = CASE WHEN netWeightUnit != '' THEN netWeightUnit ELSE NULL END,
+                        baseQty = CASE WHEN netWeightValue IS NOT NULL AND netWeightValue > 0 THEN quantity * netWeightValue ELSE NULL END
+                    WHERE netWeightValue IS NOT NULL AND netWeightValue > 0
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BasketDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     BasketDatabase::class.java,
                     "basket_ledger.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

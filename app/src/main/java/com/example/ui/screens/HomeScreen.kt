@@ -54,14 +54,21 @@ fun HomeTabScreen(
     onOpenMonthsTab: () -> Unit,
     onOpenProductByName: (String) -> Unit,
     onEditPurchase: (PurchaseEntity) -> Unit,
-    onOpenPriorityTile: (BasketSubScreen) -> Unit
+    onOpenPriorityTile: (BasketSubScreen) -> Unit,
+    onOpenAwaitingBills: () -> Unit
 ) {
     val palette = BasketThemeTokens.palette
     val sym = data.settings.currencySymbol
     val curYM = remember { LedgerMath.currentMonthKey() }
 
     val monthPurchases = remember(data.purchases, curYM) {
-        data.purchases.filter { it.date.startsWith(curYM) }
+        data.purchases.filter { it.date.startsWith(curYM) && it.isPriced }
+    }
+    val totalAwaitingCount = remember(data.purchases) {
+        data.purchases.count { it.isAwaitingPrice }
+    }
+    val monthAwaitingCount = remember(data.purchases, curYM) {
+        data.purchases.count { it.date.startsWith(curYM) && it.isAwaitingPrice }
     }
     val spendingSummary = remember(data.settings.homeSpendingTimeframe, data.purchases, data.payments) {
         LedgerMath.computeHomeSpendingSummary(
@@ -183,6 +190,19 @@ fun HomeTabScreen(
                     color = palette.accentMint
                 )
             }
+            if (totalAwaitingCount > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "$totalAwaitingCount ${if (totalAwaitingCount == 1) "item" else "items"} awaiting bill · Tap to settle →",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.accentAmber,
+                    modifier = Modifier
+                        .testTag("home_awaiting_hint")
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenAwaitingBills)
+                        .padding(vertical = 2.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -216,7 +236,11 @@ fun HomeTabScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Purchase entries",
+                    text = if (monthAwaitingCount > 0) {
+                        "Purchase entries · $monthAwaitingCount awaiting"
+                    } else {
+                        "Purchase entries"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary
                 )
@@ -347,11 +371,15 @@ fun HomeTabScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = LedgerMath.fmtMoney(p.amount, sym),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = palette.textPrimary
-                        )
+                        if (p.isAwaitingPrice) {
+                            OneUiBadge(text = "Pending", tone = BadgeTone.AMBER)
+                        } else {
+                            Text(
+                                text = LedgerMath.fmtMoney(p.amount, sym),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                color = palette.textPrimary
+                            )
+                        }
                     }
                 }
             }

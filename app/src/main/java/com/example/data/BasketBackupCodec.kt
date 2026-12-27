@@ -26,20 +26,32 @@ object BasketBackupCodec {
         val root = JSONObject()
         root.put("purchases", JSONArray().apply {
             snapshot.purchases.forEach { p ->
+                val effectivePw = p.effectivePackWeight
+                val effectivePu = p.effectivePackUnit.takeIf { it.isNotBlank() }
+                val effectiveBq = p.effectiveBaseQty
                 put(JSONObject().apply {
                     put("id", p.id)
                     put("productName", p.productName)
                     put("quantity", p.quantity)
                     put("unit", p.unit)
-                    put("amount", p.amount)
+                    if (p.isAwaitingPrice) {
+                        put("amount", JSONObject.NULL)
+                    } else {
+                        put("amount", p.amount)
+                    }
                     put("date", p.date)
                     put("storeId", p.storeId)
                     put("categoryId", p.categoryId)
                     put("createdAt", p.createdAt)
-                    if (p.netWeightValue != null) put("netWeightValue", p.netWeightValue)
-                    if (p.netWeightUnit.isNotBlank()) put("netWeightUnit", p.netWeightUnit)
+                    if (effectivePw != null) put("netWeightValue", effectivePw)
+                    if (!effectivePu.isNullOrBlank()) put("netWeightUnit", effectivePu)
                     put("isPaid", p.isPaid)
                     if (p.linkedPaymentId.isNotBlank()) put("linkedPaymentId", p.linkedPaymentId)
+                    put("priceStatus", p.priceStatus)
+                    put("packWeight", effectivePw ?: JSONObject.NULL)
+                    put("packUnit", effectivePu ?: JSONObject.NULL)
+                    put("baseQty", effectiveBq ?: JSONObject.NULL)
+                    put("weightConfidence", p.weightConfidence)
                 })
             }
         })
@@ -180,26 +192,66 @@ object BasketBackupCodec {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val name = o.optString("productName").trim()
-                val amount = o.optDouble("amount", 0.0)
-                if (name.isBlank() || amount <= 0.0) continue
-                val netWeight = if (o.has("netWeightValue") && !o.isNull("netWeightValue")) {
-                    o.optDouble("netWeightValue", 0.0).takeIf { it > 0.0 }
-                } else null
+                if (name.isBlank()) continue
+
+                val rawStatus = o.optString("priceStatus").trim()
+                val priceStatus = if (rawStatus == PurchaseEntity.PRICE_STATUS_AWAITING) {
+                    PurchaseEntity.PRICE_STATUS_AWAITING
+                } else {
+                    PurchaseEntity.PRICE_STATUS_PRICED
+                }
+                val rawAmount = if (o.has("amount") && !o.isNull("amount")) o.optDouble("amount", 0.0) else 0.0
+                val amount = if (rawAmount.isNaN() || rawAmount < 0.0) 0.0 else rawAmount
+                if (priceStatus == PurchaseEntity.PRICE_STATUS_PRICED && amount <= 0.0) continue
+
+                val qty = o.optDouble("quantity", 1.0).takeIf { !it.isNaN() && it > 0.0 } ?: 1.0
+                val rawPackWeight = when {
+                    o.has("packWeight") && !o.isNull("packWeight") -> o.optDouble("packWeight", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                    o.has("netWeightValue") && !o.isNull("netWeightValue") -> o.optDouble("netWeightValue", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                    else -> null
+                }
+                val rawPackUnit = when {
+                    o.has("packUnit") && !o.isNull("packUnit") -> o.optString("packUnit").trim()
+                    else -> o.optString("netWeightUnit").trim()
+                }
+                val rawConfidence = o.optString("weightConfidence").trim()
+                val weightConfidence = if (rawConfidence == PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN) {
+                    PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN
+                } else {
+                    PurchaseEntity.WEIGHT_CONFIDENCE_EXACT
+                }
+                val rawBaseQty = if (o.has("baseQty") && !o.isNull("baseQty")) {
+                    o.optDouble("baseQty", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                } else {
+                    rawPackWeight?.let { qty * it }
+                }
+
+                val storeId = o.optString("storeId")
+                val finalStatus = if (storeId.isBlank()) PurchaseEntity.PRICE_STATUS_PRICED else priceStatus
+                val finalPackWeight = if (weightConfidence == PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN) null else rawPackWeight
+                val finalPackUnit = if (finalPackWeight != null) rawPackUnit else ""
+                val finalBaseQty = if (finalPackWeight != null) rawBaseQty ?: (qty * finalPackWeight) else null
+
                 add(
                     PurchaseEntity(
                         id = o.optString("id").ifBlank { LedgerMath.uid("pur") },
                         productName = name,
-                        quantity = o.optDouble("quantity", 1.0).takeIf { it > 0.0 } ?: 1.0,
+                        quantity = qty,
                         unit = o.optString("unit").ifBlank { "Kg" },
-                        amount = amount,
+                        amount = if (finalStatus == PurchaseEntity.PRICE_STATUS_AWAITING) 0.0 else amount,
                         date = o.optString("date").ifBlank { LedgerMath.todayIso() },
-                        storeId = o.optString("storeId"),
+                        storeId = storeId,
                         categoryId = o.optString("categoryId"),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis() + i),
-                        netWeightValue = netWeight,
-                        netWeightUnit = o.optString("netWeightUnit"),
-                        isPaid = o.optBoolean("isPaid", false),
-                        linkedPaymentId = o.optString("linkedPaymentId")
+                        netWeightValue = finalPackWeight,
+                        netWeightUnit = finalPackUnit,
+                        isPaid = if (finalStatus == PurchaseEntity.PRICE_STATUS_AWAITING) false else o.optBoolean("isPaid", false),
+                        linkedPaymentId = if (finalStatus == PurchaseEntity.PRICE_STATUS_AWAITING) "" else o.optString("linkedPaymentId"),
+                        priceStatus = finalStatus,
+                        packWeight = finalPackWeight,
+                        packUnit = finalPackUnit.ifBlank { null },
+                        baseQty = finalBaseQty,
+                        weightConfidence = weightConfidence
                     )
                 )
             }
@@ -444,25 +496,34 @@ object BasketBackupCodec {
         categories: List<CategoryEntity>,
         units: List<UnitEntity>
     ): String {
-        val header = "Date,Product,Quantity,Unit,NetWeight,Amount,UnitPrice,BaseUnit,Store,Category"
+        val header = "Date,Product,Quantity,Unit,NetWeight,Amount,UnitPrice,BaseUnit,Store,Category,PriceStatus,PackWeight,PackUnit,BaseQty,WeightConfidence"
         val storeMap = stores.associateBy { it.id }
         val catMap = categories.associateBy { it.id }
         val rows = purchases.map { p ->
-            val norm = LedgerMath.computeNormalizedUnitPrice(p, units)
-            val netLabel = if (p.netWeightValue != null && p.netWeightValue > 0.0 && p.netWeightUnit.isNotBlank()) {
-                "${LedgerMath.formatQuantity(p.netWeightValue)} ${p.netWeightUnit}"
+            val pw = p.effectivePackWeight
+            val pu = p.effectivePackUnit
+            val bq = p.effectiveBaseQty
+            val netLabel = if (pw != null && pw > 0.0 && pu.isNotBlank()) {
+                "${LedgerMath.formatQuantity(pw)} $pu"
             } else ""
+            val canComputeUnit = p.isPriced && p.hasExactWeight
+            val norm = if (canComputeUnit) LedgerMath.computeNormalizedUnitPrice(p, units) else null
             listOf(
                 p.date,
                 p.productName,
                 p.quantity.toString(),
                 p.unit,
                 netLabel,
-                p.amount.toString(),
-                norm.unitPrice.toString(),
-                norm.baseLabel,
+                if (p.isAwaitingPrice) "" else p.amount.toString(),
+                norm?.unitPrice?.toString().orEmpty(),
+                norm?.baseLabel.orEmpty(),
                 storeMap[p.storeId]?.name.orEmpty(),
-                catMap[p.categoryId]?.name.orEmpty()
+                catMap[p.categoryId]?.name.orEmpty(),
+                p.priceStatus,
+                pw?.toString().orEmpty(),
+                pu,
+                bq?.toString().orEmpty(),
+                p.weightConfidence
             ).joinToString(",") { cell ->
                 "\"${cell.replace("\"", "\"\"")}\""
             }
@@ -473,6 +534,8 @@ object BasketBackupCodec {
     fun parseCsvPurchases(csvText: String): List<PurchaseEntity> {
         val lines = csvText.lines().filter { it.isNotBlank() }
         if (lines.size < 2) return emptyList()
+        val headers = parseCsvLine(lines.first()).map { it.trim().lowercase() }
+        val hasExtendedCols = headers.contains("pricestatus") || headers.contains("packweight")
         val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
         return buildList {
             for (i in 1 until lines.size) {
@@ -482,20 +545,70 @@ object BasketBackupCodec {
                     val productName = cols[1].trim()
                     val quantity = cols[2].toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
                     val unit = cols[3].ifBlank { "Kg" }
-                    val amount = cols[4].toDoubleOrNull() ?: 0.0
-                    if (amount > 0.0) {
-                        add(
-                            PurchaseEntity(
-                                id = LedgerMath.uid("pur"),
-                                productName = productName,
-                                quantity = quantity,
-                                unit = unit,
-                                amount = amount,
-                                date = date,
-                                createdAt = System.currentTimeMillis() + i
-                            )
-                        )
+
+                    // Support both legacy 5+ column format (col 4 = Amount or col 4 = NetWeight, col 5 = Amount)
+                    val amountColIdx = if (headers.indexOf("amount") >= 0) headers.indexOf("amount") else if (cols.size >= 6) 5 else 4
+                    val netWeightColIdx = headers.indexOf("netweight").takeIf { it >= 0 } ?: if (cols.size >= 6) 4 else -1
+                    val statusIdx = headers.indexOf("pricestatus").takeIf { it >= 0 } ?: if (hasExtendedCols) 10 else -1
+                    val pwIdx = headers.indexOf("packweight").takeIf { it >= 0 } ?: if (hasExtendedCols) 11 else -1
+                    val puIdx = headers.indexOf("packunit").takeIf { it >= 0 } ?: if (hasExtendedCols) 12 else -1
+                    val bqIdx = headers.indexOf("baseqty").takeIf { it >= 0 } ?: if (hasExtendedCols) 13 else -1
+                    val confIdx = headers.indexOf("weightconfidence").takeIf { it >= 0 } ?: if (hasExtendedCols) 14 else -1
+
+                    val rawStatus = cols.getOrNull(statusIdx)?.trim().orEmpty()
+                    val priceStatus = if (rawStatus == PurchaseEntity.PRICE_STATUS_AWAITING) {
+                        PurchaseEntity.PRICE_STATUS_AWAITING
+                    } else {
+                        PurchaseEntity.PRICE_STATUS_PRICED
                     }
+
+                    val amount = cols.getOrNull(amountColIdx)?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+                    if (priceStatus == PurchaseEntity.PRICE_STATUS_PRICED && amount <= 0.0) continue
+
+                    val rawConf = cols.getOrNull(confIdx)?.trim().orEmpty()
+                    val weightConfidence = if (rawConf == PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN) {
+                        PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN
+                    } else {
+                        PurchaseEntity.WEIGHT_CONFIDENCE_EXACT
+                    }
+
+                    var packWeight = cols.getOrNull(pwIdx)?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                    var packUnit = cols.getOrNull(puIdx)?.trim().orEmpty()
+                    if (packWeight == null && netWeightColIdx >= 0) {
+                        val nwText = cols.getOrNull(netWeightColIdx)?.trim().orEmpty()
+                        val parts = nwText.split(Regex("\\s+"), limit = 2)
+                        val parsedVal = parts.firstOrNull()?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                        val parsedUnit = parts.getOrNull(1)?.trim().orEmpty()
+                        if (parsedVal != null && parsedUnit.isNotBlank()) {
+                            packWeight = parsedVal
+                            packUnit = parsedUnit
+                        }
+                    }
+
+                    val finalPw = if (weightConfidence == PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN) null else packWeight
+                    val finalPu = if (finalPw != null) packUnit else ""
+                    val baseQty = if (finalPw != null) {
+                        cols.getOrNull(bqIdx)?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: (quantity * finalPw)
+                    } else null
+
+                    add(
+                        PurchaseEntity(
+                            id = LedgerMath.uid("pur"),
+                            productName = productName,
+                            quantity = quantity,
+                            unit = unit,
+                            amount = if (priceStatus == PurchaseEntity.PRICE_STATUS_AWAITING) 0.0 else amount,
+                            date = date,
+                            createdAt = System.currentTimeMillis() + i,
+                            netWeightValue = finalPw,
+                            netWeightUnit = finalPu,
+                            priceStatus = priceStatus,
+                            packWeight = finalPw,
+                            packUnit = finalPu.ifBlank { null },
+                            baseQty = baseQty,
+                            weightConfidence = weightConfidence
+                        )
+                    )
                 }
             }
         }

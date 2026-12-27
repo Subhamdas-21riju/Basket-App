@@ -67,6 +67,7 @@ import com.example.ui.components.toSubScreen
 import com.example.ui.screens.AboutAppScreen
 import com.example.ui.screens.AllPriceChangesScreen
 import com.example.ui.screens.AnalysisTabScreen
+import com.example.ui.screens.AwaitingBillsScreen
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.CategoryDetailScreen
@@ -299,6 +300,7 @@ fun BasketAppShell(viewModel: BasketViewModel) {
         BasketSubScreen.Settings -> "Settings"
         BasketSubScreen.AboutApp -> "About App"
         BasketSubScreen.Units -> "Units & Measurements"
+        BasketSubScreen.AwaitingBills -> "Awaiting Bills"
     }
 
     // O(1) invalidation counter so 90Hz scrolling never hashes lists per frame
@@ -397,7 +399,8 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                             onOpenMonthsTab = { viewModel.selectTab(BasketTab.MONTHS) },
                             onOpenProductByName = { viewModel.openProductByName(it) },
                             onEditPurchase = { viewModel.openSheet(BasketSheet.PurchaseForm(existing = it)) },
-                            onOpenPriorityTile = { viewModel.pushScreen(it) }
+                            onOpenPriorityTile = { viewModel.pushScreen(it) },
+                            onOpenAwaitingBills = { viewModel.pushScreen(BasketSubScreen.AwaitingBills) }
                         )
                         BasketTab.MONTHS -> MonthsTabScreen(
                             data = state.data,
@@ -424,7 +427,8 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                             onStoreFilterChange = { monthDetailStoreFilter = it },
                             onBack = { viewModel.popScreen() },
                             onExportMonthPdf = triggerMonthPdfExport,
-                            onEditPurchase = { viewModel.openSheet(BasketSheet.PurchaseForm(existing = it)) }
+                            onEditPurchase = { viewModel.openSheet(BasketSheet.PurchaseForm(existing = it)) },
+                            onOpenSettleKhata = { sid, mk -> viewModel.openSheet(BasketSheet.SettleKhata(sid, mk)) }
                         )
                         BasketSubScreen.PriceChangesAll -> AllPriceChangesScreen(
                             data = state.data,
@@ -494,7 +498,8 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                                         presetDate = LedgerMath.defaultDateForMonth(mk)
                                     )
                                 )
-                            }
+                            },
+                            onOpenSettleKhata = { sid, mk -> viewModel.openSheet(BasketSheet.SettleKhata(sid, mk)) }
                         )
                         BasketSubScreen.PaymentRecords, BasketSubScreen.Dues -> PaymentRecordsScreen(
                             data = state.data,
@@ -577,6 +582,12 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                             onAddUnit = { viewModel.openSheet(BasketSheet.UnitForm()) },
                             onEditUnit = { viewModel.openSheet(BasketSheet.UnitForm(it)) },
                             onDeleteUnit = { viewModel.deleteUnit(it) }
+                        )
+                        BasketSubScreen.AwaitingBills -> AwaitingBillsScreen(
+                            data = state.data,
+                            onBack = { viewModel.popScreen() },
+                            onOpenSettleKhata = { sid, mk -> viewModel.openSheet(BasketSheet.SettleKhata(sid, mk)) },
+                            onEditPurchase = { viewModel.openSheet(BasketSheet.PurchaseForm(existing = it)) }
                         )
                     }
 

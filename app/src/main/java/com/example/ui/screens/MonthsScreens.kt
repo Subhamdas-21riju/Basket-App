@@ -31,8 +31,11 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.BasketDataSnapshot
 import com.example.data.model.PurchaseEntity
 import com.example.domain.LedgerMath
+import com.example.ui.components.AwaitingBillBanner
+import com.example.ui.components.BadgeTone
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassListRow
+import com.example.ui.components.OneUiBadge
 import com.example.ui.components.OneUiEmptyState
 import com.example.ui.components.OneUiHeader
 import com.example.ui.components.OneUiPickerOption
@@ -144,16 +147,25 @@ fun MonthsTabScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = palette.glassBorder, thickness = 1.dp)
                     Spacer(modifier = Modifier.height(10.dp))
+                    val pendingInMonth = group.items.count { it.isAwaitingPrice }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = tag,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                            if (pendingInMonth > 0) {
+                                OneUiBadge(text = "$pendingInMonth pending", tone = BadgeTone.AMBER)
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "Open month",
@@ -186,7 +198,8 @@ fun MonthDetailScreen(
     onStoreFilterChange: (String) -> Unit,
     onBack: () -> Unit,
     onExportMonthPdf: (String, String) -> Unit,
-    onEditPurchase: (PurchaseEntity) -> Unit
+    onEditPurchase: (PurchaseEntity) -> Unit,
+    onOpenSettleKhata: (storeIdFilter: String, monthKeyFilter: String) -> Unit
 ) {
     val palette = BasketThemeTokens.palette
     val sym = data.settings.currencySymbol
@@ -284,6 +297,17 @@ fun MonthDetailScreen(
             leadingLabel = "Store:"
         )
 
+        val awaitingInView = remember(storeFilteredItems) {
+            storeFilteredItems.count { it.isAwaitingPrice }
+        }
+        if (awaitingInView > 0) {
+            Spacer(modifier = Modifier.height(10.dp))
+            AwaitingBillBanner(
+                count = awaitingInView,
+                onClick = { onOpenSettleKhata(selectedStoreFilter, monthKey) }
+            )
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
 
         GlassCard {
@@ -364,10 +388,18 @@ fun MonthDetailScreen(
                 )
             } else {
                 filtered.forEachIndexed { idx, p ->
-                    val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
                     val storeName = storeMap[p.storeId]?.name
                     val meta = buildString {
-                        append("${LedgerMath.formatPurchaseQuantity(p)} · ${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel} · ${LedgerMath.formatShortDate(p.date)}")
+                        append(LedgerMath.formatPurchaseQuantity(p))
+                        when {
+                            p.isAwaitingPrice -> Unit
+                            !p.hasExactWeight -> append(" · Weight unknown")
+                            else -> {
+                                val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                                append(" · ${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel}")
+                            }
+                        }
+                        append(" · ${LedgerMath.formatShortDate(p.date)}")
                         if (selectedStoreFilter.isBlank()) {
                             append(if (!storeName.isNullOrBlank()) " · $storeName" else " · Cash")
                         }
@@ -389,11 +421,15 @@ fun MonthDetailScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = LedgerMath.fmtMoney(p.amount, sym),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = palette.textPrimary
-                        )
+                        if (p.isAwaitingPrice) {
+                            OneUiBadge(text = "Pending", tone = BadgeTone.AMBER)
+                        } else {
+                            Text(
+                                text = LedgerMath.fmtMoney(p.amount, sym),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                color = palette.textPrimary
+                            )
+                        }
                     }
                 }
             }

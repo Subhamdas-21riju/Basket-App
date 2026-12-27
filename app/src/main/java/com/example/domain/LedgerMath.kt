@@ -62,6 +62,16 @@ data class PriceIncreaseSummary(
     val comparedCount: Int
 )
 
+data class SettleRowPreview(
+    val primaryUnitPrice: Double,
+    val primaryBaseLabel: String,
+    val perPackPrice: Double?,
+    val perPackLabel: String?,
+    val deltaVsLastExact: Double?,
+    val deltaBaseLabel: String,
+    val hasBaseline: Boolean
+)
+
 object LedgerMath {
     const val CASH_ONLY_FILTER = "__cash_only__"
 
@@ -161,10 +171,10 @@ object LedgerMath {
         return "$currencySymbol${nf.format(safe)}"
     }
 
-    fun fmtDelta(value: Double, currencySymbol: String = "₹"): String {
-        if (abs(value) < 0.005) return fmtMoney(0.0, currencySymbol)
+    fun fmtDelta(value: Double, currencySymbol: String = "₹", forceDecimals: Boolean = false): String {
+        if (abs(value) < 0.005) return fmtMoney(0.0, currencySymbol, forceDecimals)
         val sign = if (value > 0) "+" else "-"
-        return "$sign${fmtMoney(abs(value), currencySymbol)}"
+        return "$sign${fmtMoney(abs(value), currencySymbol, forceDecimals)}"
     }
 
     fun formatQuantity(qty: Double): String {
@@ -175,14 +185,108 @@ object LedgerMath {
         }
     }
 
+    fun formatBaseQuantityLabel(totalQty: Double, unitSymbol: String): String {
+        val lower = unitSymbol.trim().lowercase(Locale.US)
+        return when {
+            lower == "g" && totalQty >= 1000.0 -> "${formatQuantity(totalQty / 1000.0)} kg"
+            lower == "ml" && totalQty >= 1000.0 -> "${formatQuantity(totalQty / 1000.0)} L"
+            else -> "${formatQuantity(totalQty)} $unitSymbol"
+        }
+    }
+
     fun formatPurchaseQuantity(purchase: PurchaseEntity): String {
         val base = "${formatQuantity(purchase.quantity)} ${purchase.unit}"
-        val nw = purchase.netWeightValue
-        return if (nw != null && nw > 0.0 && purchase.netWeightUnit.isNotBlank()) {
-            "$base (${formatQuantity(nw)} ${purchase.netWeightUnit})"
+        if (!purchase.hasExactWeight) {
+            return "$base (Weight unknown)"
+        }
+        val pw = purchase.effectivePackWeight
+        val pu = purchase.effectivePackUnit
+        return if (pw != null && pw > 0.0 && pu.isNotBlank()) {
+            val totalQty = purchase.quantity * pw
+            val totalLabel = formatBaseQuantityLabel(totalQty, pu)
+            if (purchase.quantity > 1.0001) {
+                "$base (${formatQuantity(pw)} $pu each = $totalLabel)"
+            } else {
+                "$base ($totalLabel)"
+            }
         } else {
             base
         }
+    }
+
+    fun isScaleUnit(unitSymbol: String, scaleUnits: List<String>): Boolean {
+        val clean = unitSymbol.trim()
+        if (clean.isBlank()) return false
+        if (scaleUnits.any { it.equals(clean, ignoreCase = true) }) return true
+        // Treat "pack" as a scale unit when "packet" or default scale units are active
+        if (clean.equals("pack", ignoreCase = true) && scaleUnits.any { it.equals("packet", ignoreCase = true) }) {
+            return true
+        }
+        return false
+    }
+
+    fun unitFamily(unitSymbol: String, units: List<UnitEntity>): String {
+        val lower = unitSymbol.trim().lowercase(Locale.US)
+        return when (lower) {
+            "kg", "g", "gram", "grams", "kilogram" -> "weight"
+            "lit", "l", "ml", "litre", "liter", "millilitre" -> "volume"
+            else -> {
+                val u = getUnitBySymbol(unitSymbol, units)
+                when (u.type.lowercase(Locale.US)) {
+                    "weight", "volume" -> u.type.lowercase(Locale.US)
+                    else -> "count:${lower}"
+                }
+            }
+        }
+    }
+
+    fun recentPackWeightsForProduct(
+        productName: String,
+        purchases: List<PurchaseEntity>,
+        limit: Int = 3
+    ): List<Pair<Double, String>> {
+        val key = productName.trim().lowercase(Locale.US)
+        if (key.isBlank()) return emptyList()
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<Pair<Double, String>>()
+        purchases
+            .filter { it.productName.trim().lowercase(Locale.US) == key && it.hasExactWeight }
+            .sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt })
+            .forEach { p ->
+                val pw = p.effectivePackWeight ?: return@forEach
+                val pu = p.effectivePackUnit
+                if (pu.isNotBlank()) {
+                    val dedupKey = "${formatQuantity(pw)}:${pu.lowercase(Locale.US)}"
+                    if (seen.add(dedupKey)) {
+                        result.add(pw to pu)
+                        if (result.size >= limit) return result
+                    }
+                }
+            }
+        return result
+    }
+
+    fun previousExactUnitHint(
+        productName: String,
+        selectedNetUnit: String,
+        purchases: List<PurchaseEntity>,
+        units: List<UnitEntity>
+    ): String? {
+        val key = productName.trim().lowercase(Locale.US)
+        if (key.isBlank() || selectedNetUnit.isBlank()) return null
+        val selectedFamily = unitFamily(selectedNetUnit, units)
+        val latestExact = purchases
+            .filter { it.productName.trim().lowercase(Locale.US) == key && it.hasExactWeight }
+            .sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt })
+            .firstOrNull { p ->
+                val prevUnit = p.effectivePackUnit.ifBlank { p.unit }
+                val fam = unitFamily(prevUnit, units)
+                fam == "weight" || fam == "volume"
+            } ?: return null
+
+        val prevUnit = latestExact.effectivePackUnit.ifBlank { latestExact.unit }
+        val prevFamily = unitFamily(prevUnit, units)
+        return if (prevFamily != selectedFamily) prevUnit else null
     }
 
     fun getUnitBySymbol(symbol: String, units: List<UnitEntity>): UnitEntity {
@@ -197,17 +301,33 @@ object LedgerMath {
         )
     }
 
+    fun shortBaseLabel(baseLabel: String): String {
+        val trimmed = baseLabel.trim()
+        return when {
+            trimmed.equals("1 kg", ignoreCase = true) || trimmed.equals("kg", ignoreCase = true) -> "kg"
+            trimmed.equals("1 l", ignoreCase = true) || trimmed.equals("l", ignoreCase = true) || trimmed.equals("1 lit", ignoreCase = true) -> "L"
+            trimmed.startsWith("1 ") -> trimmed.removePrefix("1 ").trim()
+            else -> trimmed
+        }
+    }
+
     fun computeNormalizedUnitPrice(
         purchase: PurchaseEntity,
         units: List<UnitEntity>
-    ): NormalizedUnitPrice = computeNormalizedUnitPrice(
-        amount = purchase.amount,
-        quantity = purchase.quantity,
-        unitSymbol = purchase.unit,
-        units = units,
-        netWeightValue = purchase.netWeightValue,
-        netWeightUnit = purchase.netWeightUnit
-    )
+    ): NormalizedUnitPrice {
+        if (purchase.isAwaitingPrice || !purchase.hasExactWeight) {
+            val unit = getUnitBySymbol(purchase.unit, units)
+            return NormalizedUnitPrice(0.0, shortBaseLabel(unit.baseLabel.ifBlank { "1 ${unit.symbol}" }))
+        }
+        return computeNormalizedUnitPrice(
+            amount = purchase.amount,
+            quantity = purchase.quantity,
+            unitSymbol = purchase.unit,
+            units = units,
+            netWeightValue = purchase.effectivePackWeight,
+            netWeightUnit = purchase.effectivePackUnit
+        )
+    }
 
     fun computeNormalizedUnitPrice(
         amount: Double,
@@ -219,9 +339,39 @@ object LedgerMath {
     ): NormalizedUnitPrice {
         val useNet = netWeightValue != null && netWeightValue > 0.0 && netWeightUnit.isNotBlank()
         val effectiveQty = if (useNet) quantity * netWeightValue!! else quantity
-        val effectiveSymbol = if (useNet) netWeightUnit else unitSymbol
+        val effectiveSymbol = (if (useNet) netWeightUnit else unitSymbol).trim()
+        val lowerSym = effectiveSymbol.lowercase(Locale.US)
+
+        // Normalize g -> kg and ml -> L when >= 1000 (or for kg/Lit), while showing 100 g / 100 ml for smaller g/ml
+        if (lowerSym == "g") {
+            if (effectiveQty >= 1000.0) {
+                if (amount <= 0.0 || effectiveQty <= 0.0) return NormalizedUnitPrice(0.0, "kg")
+                val kgQty = effectiveQty / 1000.0
+                val rounded = round((amount / kgQty) * 100.0) / 100.0
+                return NormalizedUnitPrice(rounded, "kg")
+            }
+            if (amount <= 0.0 || effectiveQty <= 0.0) return NormalizedUnitPrice(0.0, "100 g")
+            val per100g = effectiveQty / 100.0
+            val rounded = round((amount / per100g) * 100.0) / 100.0
+            return NormalizedUnitPrice(rounded, "100 g")
+        }
+
+        if (lowerSym == "ml") {
+            if (effectiveQty >= 1000.0) {
+                if (amount <= 0.0 || effectiveQty <= 0.0) return NormalizedUnitPrice(0.0, "L")
+                val lQty = effectiveQty / 1000.0
+                val rounded = round((amount / lQty) * 100.0) / 100.0
+                return NormalizedUnitPrice(rounded, "L")
+            }
+            if (amount <= 0.0 || effectiveQty <= 0.0) return NormalizedUnitPrice(0.0, "100 ml")
+            val per100ml = effectiveQty / 100.0
+            val rounded = round((amount / per100ml) * 100.0) / 100.0
+            return NormalizedUnitPrice(rounded, "100 ml")
+        }
+
         val unit = getUnitBySymbol(effectiveSymbol, units)
-        val baseLabel = unit.baseLabel.ifBlank { "1 ${unit.symbol}" }
+        val rawLabel = unit.baseLabel.ifBlank { "1 ${unit.symbol}" }
+        val baseLabel = shortBaseLabel(rawLabel)
         if (amount <= 0.0 || effectiveQty <= 0.0) {
             return NormalizedUnitPrice(0.0, baseLabel)
         }
@@ -232,15 +382,15 @@ object LedgerMath {
         return NormalizedUnitPrice(rounded, baseLabel)
     }
 
-    private fun convertPriceToTargetBase(norm: NormalizedUnitPrice, targetBase: String): Double? {
-        if (norm.baseLabel.equals(targetBase, ignoreCase = true)) return norm.unitPrice
-        val src = norm.baseLabel.trim().lowercase(Locale.US)
-        val dst = targetBase.trim().lowercase(Locale.US)
+    fun convertPriceToTargetBase(norm: NormalizedUnitPrice, targetBase: String): Double? {
+        val src = shortBaseLabel(norm.baseLabel).lowercase(Locale.US)
+        val dst = shortBaseLabel(targetBase).lowercase(Locale.US)
+        if (src == dst) return norm.unitPrice
         return when {
-            src == "100 g" && dst == "1 kg" -> round(norm.unitPrice * 10.0 * 100.0) / 100.0
-            src == "1 kg" && dst == "100 g" -> round((norm.unitPrice / 10.0) * 100.0) / 100.0
-            src == "100 ml" && dst == "1 l" -> round(norm.unitPrice * 10.0 * 100.0) / 100.0
-            src == "1 l" && dst == "100 ml" -> round((norm.unitPrice / 10.0) * 100.0) / 100.0
+            src == "100 g" && dst == "kg" -> round(norm.unitPrice * 10.0 * 100.0) / 100.0
+            src == "kg" && dst == "100 g" -> round((norm.unitPrice / 10.0) * 100.0) / 100.0
+            src == "100 ml" && dst == "l" -> round(norm.unitPrice * 10.0 * 100.0) / 100.0
+            src == "l" && dst == "100 ml" -> round((norm.unitPrice / 10.0) * 100.0) / 100.0
             else -> null
         }
     }
@@ -252,12 +402,24 @@ object LedgerMath {
             .sortedWith(compareBy<PurchaseEntity> { it.date }.thenBy { it.createdAt })
     }
 
+    /**
+     * Returns ONLY entries eligible for unit-price & inflation math:
+     * priceStatus === 'priced' AND weightConfidence === 'exact'.
+     */
+    fun getExactPricedProductPurchases(
+        productName: String,
+        purchases: List<PurchaseEntity>
+    ): List<PurchaseEntity> {
+        return getProductPurchases(productName, purchases)
+            .filter { it.isPriced && it.hasExactWeight && it.amount > 0.0 }
+    }
+
     fun getProductUnitComparison(
         productName: String,
         purchases: List<PurchaseEntity>,
         units: List<UnitEntity>
     ): ProductUnitComparison {
-        val list = getProductPurchases(productName, purchases)
+        val list = getExactPricedProductPurchases(productName, purchases)
         if (list.isEmpty()) {
             return ProductUnitComparison(false, null, null, 0.0, "")
         }
@@ -303,16 +465,82 @@ object LedgerMath {
         )
     }
 
+    fun computeSettlePreview(
+        purchase: PurchaseEntity,
+        enteredAmount: Double,
+        packWeight: Double?,
+        packUnit: String,
+        weightUnknown: Boolean,
+        purchases: List<PurchaseEntity>,
+        units: List<UnitEntity>
+    ): SettleRowPreview {
+        val effectivePw = if (weightUnknown) null else packWeight?.takeIf { it > 0.0 }
+        val effectivePu = if (effectivePw != null) packUnit.trim() else ""
+        val perPack = if (enteredAmount > 0.0 && purchase.quantity > 0.0 && effectivePw != null) {
+            round((enteredAmount / purchase.quantity) * 100.0) / 100.0
+        } else null
+        val perPackLabel = if (perPack != null) purchase.unit else null
+
+        if (enteredAmount <= 0.0 || weightUnknown) {
+            val unitLabel = shortBaseLabel(getUnitBySymbol(purchase.unit, units).baseLabel)
+            val fallbackRate = if (enteredAmount > 0.0 && purchase.quantity > 0.0) {
+                round((enteredAmount / purchase.quantity) * 100.0) / 100.0
+            } else 0.0
+            return SettleRowPreview(
+                primaryUnitPrice = fallbackRate,
+                primaryBaseLabel = unitLabel,
+                perPackPrice = null,
+                perPackLabel = null,
+                deltaVsLastExact = null,
+                deltaBaseLabel = unitLabel,
+                hasBaseline = false
+            )
+        }
+
+        val currentNorm = computeNormalizedUnitPrice(
+            amount = enteredAmount,
+            quantity = purchase.quantity,
+            unitSymbol = purchase.unit,
+            units = units,
+            netWeightValue = effectivePw,
+            netWeightUnit = effectivePu
+        )
+
+        val exactHistory = getExactPricedProductPurchases(purchase.productName, purchases)
+            .filter { it.id != purchase.id }
+        var lastCompatible: Double? = null
+        for (i in exactHistory.indices.reversed()) {
+            val candNorm = computeNormalizedUnitPrice(exactHistory[i], units)
+            val converted = convertPriceToTargetBase(candNorm, currentNorm.baseLabel)
+            if (converted != null) {
+                lastCompatible = converted
+                break
+            }
+        }
+
+        val delta = lastCompatible?.let { round((currentNorm.unitPrice - it) * 100.0) / 100.0 }
+        return SettleRowPreview(
+            primaryUnitPrice = currentNorm.unitPrice,
+            primaryBaseLabel = currentNorm.baseLabel,
+            perPackPrice = perPack,
+            perPackLabel = perPackLabel,
+            deltaVsLastExact = delta,
+            deltaBaseLabel = currentNorm.baseLabel,
+            hasBaseline = lastCompatible != null
+        )
+    }
+
     fun computePriceIncreaseSummary(
         purchases: List<PurchaseEntity>,
         units: List<UnitEntity>,
         range: PriceIncreaseRange
     ): PriceIncreaseSummary {
+        val exactPurchases = purchases.filter { it.isPriced && it.hasExactWeight && it.amount > 0.0 }
         val windowMonths = when (range) {
             PriceIncreaseRange.ONE_MONTH -> recentMonthKeys(1).toSet()
             PriceIncreaseRange.THREE_MONTHS -> recentMonthKeys(3).toSet()
         }
-        val windowProductNames = purchases
+        val windowProductNames = exactPurchases
             .filter { it.date.length >= 7 && it.date.take(7) in windowMonths }
             .map { it.productName.trim() }
             .filter { it.isNotBlank() }
@@ -322,7 +550,7 @@ object LedgerMath {
         var increasedCount = 0
         var totalHike = 0.0
         windowProductNames.forEach { name ->
-            val comp = getProductUnitComparison(name, purchases, units)
+            val comp = getProductUnitComparison(name, exactPurchases, units)
             if (comp.hasHistory) {
                 comparedCount++
                 if (comp.diff > 0.005) {
@@ -350,7 +578,11 @@ object LedgerMath {
         if (comp.latestPurchase == null || comp.latest == null || quantity <= 0.0) return 0.0
         val factor = if (unit.factorToBase > 0.0) unit.factorToBase else 1.0
         val normalizedQty = quantity * factor
-        return round(comp.latest * normalizedQty * 100.0) / 100.0
+        val convertedLatest = convertPriceToTargetBase(
+            NormalizedUnitPrice(comp.latest, comp.baseLabel),
+            shortBaseLabel(unit.baseLabel)
+        ) ?: comp.latest
+        return round(convertedLatest * normalizedQty * 100.0) / 100.0
     }
 
     fun groupPurchasesByMonth(purchases: List<PurchaseEntity>): List<MonthGroup> {
@@ -362,18 +594,16 @@ object LedgerMath {
                     monthKey = ym,
                     year = ym.take(4),
                     items = items.sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt }),
-                    total = items.sumOf { it.amount }
+                    total = items.filter { it.isPriced }.sumOf { it.amount }
                 )
             }
     }
 
     /**
      * Computes monthly spending, payments, and carried-forward remaining due.
+     * Only entries with priceStatus === 'priced' count toward spending and dues.
      * Purchases with no store selected (storeId.isBlank()) are automatically counted as Cash Paid
      * (fully paid with zero remaining due).
-     * When [storeIdFilter] is non-null:
-     *  - [CASH_ONLY_FILTER]: cash-only purchases (always fully paid)
-     *  - any store ID: scoped strictly to that store's purchases and payments
      */
     fun computeMonthlyBalance(
         monthKey: String,
@@ -381,8 +611,9 @@ object LedgerMath {
         payments: List<PaymentEntity>,
         storeIdFilter: String? = null
     ): MonthlyBalanceSummary {
+        val pricedPurchases = purchases.filter { it.isPriced }
         if (storeIdFilter == CASH_ONLY_FILTER) {
-            val monthSpent = purchases
+            val monthSpent = pricedPurchases
                 .filter { it.date.startsWith(monthKey) && it.storeId.isBlank() }
                 .sumOf { it.amount }
             return MonthlyBalanceSummary(
@@ -395,9 +626,9 @@ object LedgerMath {
         }
 
         val scopedPurchases = if (!storeIdFilter.isNullOrBlank()) {
-            purchases.filter { it.storeId == storeIdFilter }
+            pricedPurchases.filter { it.storeId == storeIdFilter }
         } else {
-            purchases
+            pricedPurchases
         }
         val scopedPayments = if (!storeIdFilter.isNullOrBlank()) {
             payments.filter { it.storeId == storeIdFilter }
@@ -445,11 +676,12 @@ object LedgerMath {
         purchases: List<PurchaseEntity>,
         payments: List<PaymentEntity>
     ): HomeSpendingSummary {
+        val pricedPurchases = purchases.filter { it.isPriced }
         return when (timeframe) {
             HomeSpendingTimeframe.CURRENT_MONTH -> {
                 val ym = currentMonthKey()
-                val bal = computeMonthlyBalance(ym, purchases, payments)
-                val count = purchases.count { it.date.startsWith(ym) }
+                val bal = computeMonthlyBalance(ym, pricedPurchases, payments)
+                val count = pricedPurchases.count { it.date.startsWith(ym) }
                 HomeSpendingSummary(
                     title = "${formatMonthYear(ym)} spending",
                     badge = formatMonthYear(ym),
@@ -463,8 +695,8 @@ object LedgerMath {
             }
             HomeSpendingTimeframe.PREVIOUS_MONTH -> {
                 val ym = previousMonthKey()
-                val bal = computeMonthlyBalance(ym, purchases, payments)
-                val count = purchases.count { it.date.startsWith(ym) }
+                val bal = computeMonthlyBalance(ym, pricedPurchases, payments)
+                val count = pricedPurchases.count { it.date.startsWith(ym) }
                 HomeSpendingSummary(
                     title = "${formatMonthYear(ym)} spending",
                     badge = "Previous month",
@@ -480,12 +712,12 @@ object LedgerMath {
                 val months = recentMonthKeys(3)
                 val monthSet = months.toSet()
                 val startYM = months.first()
-                val prevPurchases = purchases.filter { it.date.length >= 7 && it.date.take(7) < startYM }.sumOf { it.amount }
-                val prevCash = purchases.filter { it.date.length >= 7 && it.date.take(7) < startYM && it.storeId.isBlank() }.sumOf { it.amount }
+                val prevPurchases = pricedPurchases.filter { it.date.length >= 7 && it.date.take(7) < startYM }.sumOf { it.amount }
+                val prevCash = pricedPurchases.filter { it.date.length >= 7 && it.date.take(7) < startYM && it.storeId.isBlank() }.sumOf { it.amount }
                 val prevPay = payments.filter { it.date.length >= 7 && it.date.take(7) < startYM }.sumOf { it.amount } + prevCash
                 val previousBalance = prevPurchases - prevPay
 
-                val periodPurchases = purchases.filter { it.date.length >= 7 && it.date.take(7) in monthSet }
+                val periodPurchases = pricedPurchases.filter { it.date.length >= 7 && it.date.take(7) in monthSet }
                 val spent = periodPurchases.sumOf { it.amount }
                 val cashPaid = periodPurchases.filter { it.storeId.isBlank() }.sumOf { it.amount }
                 val paid = payments.filter { it.date.length >= 7 && it.date.take(7) in monthSet }.sumOf { it.amount } + cashPaid
@@ -505,12 +737,12 @@ object LedgerMath {
             HomeSpendingTimeframe.THIS_YEAR -> {
                 val year = currentYearKey()
                 val startYM = "$year-01"
-                val prevPurchases = purchases.filter { it.date.length >= 7 && it.date.take(7) < startYM }.sumOf { it.amount }
-                val prevCash = purchases.filter { it.date.length >= 7 && it.date.take(7) < startYM && it.storeId.isBlank() }.sumOf { it.amount }
+                val prevPurchases = pricedPurchases.filter { it.date.length >= 7 && it.date.take(7) < startYM }.sumOf { it.amount }
+                val prevCash = pricedPurchases.filter { it.date.length >= 7 && it.date.take(7) < startYM && it.storeId.isBlank() }.sumOf { it.amount }
                 val prevPay = payments.filter { it.date.length >= 7 && it.date.take(7) < startYM }.sumOf { it.amount } + prevCash
                 val previousBalance = prevPurchases - prevPay
 
-                val yearPurchases = purchases.filter { it.date.startsWith(year) }
+                val yearPurchases = pricedPurchases.filter { it.date.startsWith(year) }
                 val spent = yearPurchases.sumOf { it.amount }
                 val cashPaid = yearPurchases.filter { it.storeId.isBlank() }.sumOf { it.amount }
                 val paid = payments.filter { it.date.startsWith(year) }.sumOf { it.amount } + cashPaid

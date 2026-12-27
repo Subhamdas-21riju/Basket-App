@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Home
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -731,7 +733,7 @@ fun OneUiDangerButton(
     }
 }
 
-enum class BadgeTone { MINT, RED, NEUTRAL }
+enum class BadgeTone { MINT, RED, AMBER, NEUTRAL }
 
 @Composable
 fun OneUiBadge(
@@ -743,11 +745,13 @@ fun OneUiBadge(
     val bg = when (tone) {
         BadgeTone.MINT -> palette.accentMintSoft
         BadgeTone.RED -> palette.accentRedSoft
+        BadgeTone.AMBER -> palette.accentAmber.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
         BadgeTone.NEUTRAL -> palette.bgPill
     }
     val fg = when (tone) {
         BadgeTone.MINT -> palette.accentMint
         BadgeTone.RED -> palette.accentRed
+        BadgeTone.AMBER -> palette.accentAmber
         BadgeTone.NEUTRAL -> palette.textSecondary
     }
     Box(
@@ -762,6 +766,92 @@ fun OneUiBadge(
             style = MaterialTheme.typography.labelMedium,
             color = fg,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun AwaitingBillBanner(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String = "Tap to settle khata bills"
+) {
+    if (count <= 0) return
+    val palette = BasketThemeTokens.palette
+    val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.20f else 0.14f)
+    val amberBorder = palette.accentAmber.copy(alpha = if (palette.isDark) 0.45f else 0.35f)
+    val label = "$count ${if (count == 1) "item" else "items"} awaiting bill"
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.975f else 1f,
+        animationSpec = OneUiMotion.SpringSnappy,
+        label = "awaitingBannerScale"
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("awaiting_bill_banner")
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(palette.glassCard)
+            .background(amberSoft)
+            .border(1.dp, amberBorder, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = palette.ripple),
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(palette.accentAmber.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ReceiptLong,
+                    contentDescription = "Awaiting bill",
+                    tint = palette.accentAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = "Open Settle Khata",
+            tint = palette.accentAmber,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -825,6 +915,7 @@ fun OneUiTextField(
     label: String? = null,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null
@@ -842,6 +933,7 @@ fun OneUiTextField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
+            enabled = enabled,
             placeholder = {
                 Text(
                     text = placeholder,
@@ -858,10 +950,13 @@ fun OneUiTextField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = palette.bgInput,
                 unfocusedContainerColor = palette.bgInput,
+                disabledContainerColor = palette.bgInput.copy(alpha = 0.55f),
                 focusedBorderColor = palette.accentMint,
                 unfocusedBorderColor = palette.glassBorder,
+                disabledBorderColor = palette.glassBorder.copy(alpha = 0.5f),
                 focusedTextColor = palette.textPrimary,
                 unfocusedTextColor = palette.textPrimary,
+                disabledTextColor = palette.textMuted,
                 cursorColor = palette.accentMint
             ),
             textStyle = MaterialTheme.typography.bodyLarge,

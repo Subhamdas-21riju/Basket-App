@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Storefront
@@ -25,6 +26,7 @@ fun PriorityMenuTile.icon(): ImageVector = when (this) {
     PriorityMenuTile.BUDGETS -> Icons.Rounded.AccountBalanceWallet
     PriorityMenuTile.PRICE_WATCH -> Icons.AutoMirrored.Rounded.TrendingUp
     PriorityMenuTile.REMINDERS -> Icons.Rounded.Notifications
+    PriorityMenuTile.AWAITING_BILLS -> Icons.Rounded.ReceiptLong
     PriorityMenuTile.SETTINGS -> Icons.Rounded.Settings
 }
 
@@ -38,5 +40,6 @@ fun PriorityMenuTile.toSubScreen(): BasketSubScreen = when (this) {
     PriorityMenuTile.BUDGETS -> BasketSubScreen.Budgets
     PriorityMenuTile.PRICE_WATCH -> BasketSubScreen.PriceWatch
     PriorityMenuTile.REMINDERS -> BasketSubScreen.Reminders
+    PriorityMenuTile.AWAITING_BILLS -> BasketSubScreen.AwaitingBills
     PriorityMenuTile.SETTINGS -> BasketSubScreen.Settings
 }

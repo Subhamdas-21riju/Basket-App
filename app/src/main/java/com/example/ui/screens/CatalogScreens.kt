@@ -39,6 +39,7 @@ import com.example.data.model.ProductEntity
 import com.example.data.model.PurchaseEntity
 import com.example.data.model.StoreEntity
 import com.example.domain.LedgerMath
+import com.example.ui.components.AwaitingBillBanner
 import com.example.ui.components.BadgeTone
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassListRow
@@ -207,13 +208,19 @@ fun ProductDetailScreen(
 
     val cat = data.categories.find { it.id == prod.categoryId }
     val purchases = remember(prod.name, data.purchases) { LedgerMath.getProductPurchases(prod.name, data.purchases) }
+    val exactPurchases = remember(prod.name, data.purchases) { LedgerMath.getExactPricedProductPurchases(prod.name, data.purchases) }
     val comp = remember(prod.name, data.purchases, data.units) { LedgerMath.getProductUnitComparison(prod.name, data.purchases, data.units) }
-    val unitPrices = remember(purchases, data.units) {
-        purchases.map { LedgerMath.computeNormalizedUnitPrice(it, data.units).unitPrice }
+    val baseLbl = comp.baseLabel.ifBlank {
+        LedgerMath.shortBaseLabel(LedgerMath.getUnitBySymbol(prod.preferredUnit, data.units).baseLabel)
+    }
+    val unitPrices = remember(exactPurchases, data.units, baseLbl) {
+        exactPurchases.map { p ->
+            val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+            LedgerMath.convertPriceToTargetBase(norm, baseLbl) ?: norm.unitPrice
+        }
     }
     val avgUnit = if (unitPrices.isNotEmpty()) unitPrices.average() else 0.0
     val maxUnit = unitPrices.maxOrNull() ?: 0.0
-    val baseLbl = comp.baseLabel.ifBlank { LedgerMath.getUnitBySymbol(prod.preferredUnit, data.units).baseLabel }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         OneUiSubScreenNav(
@@ -288,17 +295,31 @@ fun ProductDetailScreen(
             } else {
                 val reversed = purchases.reversed()
                 reversed.forEachIndexed { idx, p ->
-                    val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                    val subMeta = buildString {
+                        append(LedgerMath.formatPurchaseQuantity(p))
+                        when {
+                            p.isAwaitingPrice -> Unit
+                            !p.hasExactWeight -> append(" · Weight unknown")
+                            else -> {
+                                val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                                append(" · ${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel}")
+                            }
+                        }
+                    }
                     GlassListRow(showDivider = idx < reversed.lastIndex) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(LedgerMath.formatShortDate(p.date), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = palette.textPrimary)
                             Text(
-                                "${LedgerMath.formatPurchaseQuantity(p)} · ${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel}",
+                                text = subMeta,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
                         }
-                        Text(LedgerMath.fmtMoney(p.amount, sym), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = palette.textPrimary)
+                        if (p.isAwaitingPrice) {
+                            OneUiBadge(text = "Pending", tone = BadgeTone.AMBER)
+                        } else {
+                            Text(LedgerMath.fmtMoney(p.amount, sym), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = palette.textPrimary)
+                        }
                     }
                 }
             }
@@ -315,7 +336,7 @@ fun ProductDetailScreen(
                 data = data,
                 hideSelector = true
             )
-            if (purchases.isNotEmpty()) {
+            if (exactPurchases.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -524,7 +545,7 @@ fun StoresScreen(
         } else {
             data.stores.forEachIndexed { idx, st ->
                 val yearSpend = data.purchases
-                    .filter { it.storeId == st.id && it.date.startsWith(curYear) }
+                    .filter { it.storeId == st.id && it.date.startsWith(curYear) && it.isPriced }
                     .sumOf { it.amount }
                 GlassCard(
                     onClick = { onOpenStore(st.id) },
@@ -648,8 +669,8 @@ fun StoreDetailScreen(
             .sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt })
     }
     val yearPurchases = remember(storePurchases, curYear) { storePurchases.filter { it.date.startsWith(curYear) } }
-    val yearTotal = remember(yearPurchases) { yearPurchases.sumOf { it.amount } }
-    val allTimeTotal = remember(storePurchases) { storePurchases.sumOf { it.amount } }
+    val yearTotal = remember(yearPurchases) { yearPurchases.filter { it.isPriced }.sumOf { it.amount } }
+    val allTimeTotal = remember(storePurchases) { storePurchases.filter { it.isPriced }.sumOf { it.amount } }
     val monthGroups = remember(storePurchases) { LedgerMath.groupPurchasesByMonth(storePurchases) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -699,6 +720,7 @@ fun StoreDetailScreen(
         } else {
             GlassCard {
                 monthGroups.forEachIndexed { idx, group ->
+                    val pendingInMonth = group.items.count { it.isAwaitingPrice }
                     GlassListRow(
                         showDivider = idx < monthGroups.lastIndex,
                         onClick = { onOpenStoreMonth(st.id, group.monthKey) }
@@ -710,9 +732,12 @@ fun StoreDetailScreen(
                                 color = palette.textPrimary
                             )
                             Text(
-                                text = "${group.items.size} ${if (group.items.size == 1) "purchase" else "purchases"}",
+                                text = buildString {
+                                    append("${group.items.size} ${if (group.items.size == 1) "purchase" else "purchases"}")
+                                    if (pendingInMonth > 0) append(" · $pendingInMonth awaiting")
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary
+                                color = if (pendingInMonth > 0) palette.accentAmber else palette.textSecondary
                             )
                         }
                         Row(
@@ -766,7 +791,8 @@ fun StoreMonthPurchasesScreen(
     data: BasketDataSnapshot,
     onBack: () -> Unit,
     onEditPurchase: (PurchaseEntity) -> Unit,
-    onAddPurchaseForStoreMonth: (storeId: String, monthKey: String) -> Unit
+    onAddPurchaseForStoreMonth: (storeId: String, monthKey: String) -> Unit,
+    onOpenSettleKhata: (storeId: String, monthKey: String) -> Unit
 ) {
     val palette = BasketThemeTokens.palette
     val sym = data.settings.currencySymbol
@@ -788,7 +814,8 @@ fun StoreMonthPurchasesScreen(
             .filter { it.storeId == st.id && it.date.startsWith(monthKey) }
             .sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt })
     }
-    val monthTotal = remember(items) { items.sumOf { it.amount } }
+    val monthTotal = remember(items) { items.filter { it.isPriced }.sumOf { it.amount } }
+    val awaitingCount = remember(items) { items.count { it.isAwaitingPrice } }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         OneUiSubScreenNav(
@@ -809,6 +836,14 @@ fun StoreMonthPurchasesScreen(
             subtitle = "${st.name} · Store purchases"
         )
 
+        if (awaitingCount > 0) {
+            AwaitingBillBanner(
+                count = awaitingCount,
+                onClick = { onOpenSettleKhata(st.id, monthKey) }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         GlassCard {
             Text(
                 text = "MONTHLY SPENDING · ${st.name.uppercase()}",
@@ -823,7 +858,10 @@ fun StoreMonthPurchasesScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${items.size} ${if (items.size == 1) "purchase" else "purchases"} recorded",
+                text = buildString {
+                    append("${items.size} ${if (items.size == 1) "purchase" else "purchases"} recorded")
+                    if (awaitingCount > 0) append(" · $awaitingCount awaiting bill")
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )
@@ -841,7 +879,18 @@ fun StoreMonthPurchasesScreen(
                 )
             } else {
                 items.forEachIndexed { idx, p ->
-                    val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                    val meta = buildString {
+                        append(LedgerMath.formatPurchaseQuantity(p))
+                        when {
+                            p.isAwaitingPrice -> Unit
+                            !p.hasExactWeight -> append(" · Weight unknown")
+                            else -> {
+                                val norm = LedgerMath.computeNormalizedUnitPrice(p, data.units)
+                                append(" · ${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel}")
+                            }
+                        }
+                        append(" · ${LedgerMath.formatShortDate(p.date)}")
+                    }
                     GlassListRow(
                         showDivider = idx < items.lastIndex,
                         onClick = { onEditPurchase(p) }
@@ -853,17 +902,21 @@ fun StoreMonthPurchasesScreen(
                                 color = palette.textPrimary
                             )
                             Text(
-                                text = "${LedgerMath.formatPurchaseQuantity(p)} · ${LedgerMath.fmtMoney(norm.unitPrice, sym)}/${norm.baseLabel} · ${LedgerMath.formatShortDate(p.date)}",
+                                text = meta,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = LedgerMath.fmtMoney(p.amount, sym),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = palette.textPrimary
-                        )
+                        if (p.isAwaitingPrice) {
+                            OneUiBadge(text = "Pending", tone = BadgeTone.AMBER)
+                        } else {
+                            Text(
+                                text = LedgerMath.fmtMoney(p.amount, sym),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                color = palette.textPrimary
+                            )
+                        }
                     }
                 }
             }

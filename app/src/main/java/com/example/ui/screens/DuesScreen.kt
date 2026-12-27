@@ -86,7 +86,7 @@ fun DuesScreen(
 
     val storeRows = remember(data.stores, data.purchases, data.payments) {
         data.stores.map { store ->
-            val storePurchases = data.purchases.filter { it.storeId == store.id }
+            val storePurchases = data.purchases.filter { it.storeId == store.id && it.isPriced }
             val purchased = storePurchases.sumOf { it.amount }
             val paid = data.payments.filter { it.storeId == store.id }.sumOf { it.amount }
             val net = purchased - paid
@@ -105,6 +105,7 @@ fun DuesScreen(
         )
     }
 
+    val awaitingCount = remember(data.purchases) { data.purchases.count { it.isAwaitingPrice } }
     val totalPendingDue = remember(storeRows) { storeRows.sumOf { it.dueAmount } }
     val totalBilled = remember(storeRows) { storeRows.sumOf { it.totalPurchased } }
     val totalPaid = remember(storeRows) { storeRows.sumOf { it.totalPaid } }
@@ -112,7 +113,7 @@ fun DuesScreen(
     val pendingStoreCount = remember(storeRows) { storeRows.count { it.dueAmount > 0.005 } }
 
     val unassignedTotal = remember(data.purchases) {
-        data.purchases.filter { it.storeId.isBlank() }.sumOf { it.amount }
+        data.purchases.filter { it.storeId.isBlank() && it.isPriced }.sumOf { it.amount }
     }
 
     val visibleRows = remember(storeRows, filter) {
@@ -196,6 +197,14 @@ fun DuesScreen(
                     text = "Advance credit held at stores: ${LedgerMath.fmtMoney(totalAdvance, sym)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.accentMint
+                )
+            }
+            if (awaitingCount > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "$awaitingCount ${if (awaitingCount == 1) "delivery entry" else "delivery entries"} awaiting bill (excluded until priced)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.accentAmber
                 )
             }
         }
