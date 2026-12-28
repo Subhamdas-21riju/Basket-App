@@ -112,18 +112,18 @@ fun AboutAppScreen(
         listOf(
             FeatureGuideItem(
                 Icons.AutoMirrored.Rounded.ReceiptLong,
-                "Two-Stage Kirana Khata (Awaiting Bill) — v 2.1.0",
-                "Log product pack weights on delivery day with 'Price pending' ON (whenever a store is selected) and settle exact prices weeks later when your physical khata returns. Pending entries show an amber Pending badge and stay strictly excluded from spending, dues, budgets, and price charts until settled. Tap the 'X items awaiting bill' banner in Months, Stores, or Menu → Awaiting Bills to open the Settle Khata sheet with live unit-rate previews, shrinkflation delta alerts, and a sticky Entered Total cross-check footer."
+                "Two-Stage Kirana Khata (Awaiting Bill) — v 2.1.2",
+                "Turn on 'Advance awaiting bill' under Settings → Customization to enable 'Price pending' and 'Weight unknown' directly in Add Purchase. Log product pack weights on delivery day and settle exact prices weeks later from Months, Stores, or Menu → Awaiting Bills via the Settle Khata sheet."
             ),
             FeatureGuideItem(
                 Icons.Rounded.ShoppingBasket,
-                "Frosted Add & Edit Purchase with Inline Estimates",
-                "Opens Add and Edit Purchase with live frosted-glass header and bottom action bar (Save in Add mode; side-by-side Delete & Update in Edit mode), ON/OFF Paid/Unpaid store toggle, and an inline quantity estimate line that calculates expected cost from historical unit rates or last paid price per quantity even when price or weight is pending."
+                "Edge-to-Edge Add & Edit Purchase with Inline Estimates",
+                "Opens Add and Edit Purchase cleanly with Save (Add) or side-by-side Delete & Update (Edit), Paid/Unpaid store toggle, and an inline quantity estimate line calculating expected cost from historical unit rates or last paid price per quantity."
             ),
             FeatureGuideItem(
                 Icons.Rounded.Straighten,
-                "Scale Units, Auto-Filled Pack Weight & Weight Unknown",
-                "Units and Scale Units (packet, carton, lot, pouch, etc.) are cleanly separated. Selecting a product and scale unit automatically pre-fills its last saved pack weight (still freely editable), shows up to 3 recent pack-weight quick-chips, warns on unit-family mismatches, and supports 'Weight unknown' when labels are missing. Unit rates normalize g to kg (showing 100 g below 1000 g) and ml to L everywhere."
+                "Swipeable Units, Auto-Filled Pack Weight & Weight Unknown",
+                "Standard units and Scale Units (packet, carton, lot, pouch, etc.) sit in horizontally swipeable rows separated by a dotted line. Selecting a product and scale unit automatically pre-fills its last saved pack weight (still freely editable), shows recent pack-weight quick-chips, and warns on unit-family mismatches."
             ),
             FeatureGuideItem(
                 Icons.Rounded.DashboardCustomize,

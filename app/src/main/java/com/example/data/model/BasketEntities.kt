@@ -242,7 +242,8 @@ data class AppSettings(
     val homeSpendingTimeframe: HomeSpendingTimeframe = HomeSpendingTimeframe.CURRENT_MONTH,
     val defaultDateMode: DefaultDateMode = DefaultDateMode.TODAY,
     val lastPurchaseDate: String = "",
-    val priorityTile: PriorityMenuTile = PriorityMenuTile.SHOPPING_PLAN
+    val priorityTile: PriorityMenuTile = PriorityMenuTile.SHOPPING_PLAN,
+    val advanceAwaitingBill: Boolean = false
 ) {
     val allStoreCategories: List<String>
         get() = (defaultStoreCategories() + customStoreCategories)

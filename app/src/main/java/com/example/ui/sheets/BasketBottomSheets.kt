@@ -359,11 +359,14 @@ private fun PurchaseFullScreenOverlay(
     var userToggledPaid by remember(sheet) { mutableStateOf(false) }
     var categoryId by remember(sheet) { mutableStateOf(existing?.categoryId ?: "") }
 
-    val effectivePricePending = storeId.isNotBlank() && pricePending
+    val showAdvanceAwaiting = data.settings.advanceAwaitingBill
+    val showPricePendingControl = storeId.isNotBlank() && (showAdvanceAwaiting || existing?.isAwaitingPrice == true)
+    val effectivePricePending = showPricePendingControl && pricePending
 
     val isScaleUnitSelected = remember(selectedUnit, scaleUnits) {
         LedgerMath.isScaleUnit(selectedUnit, scaleUnits)
     }
+    val showWeightUnknownControl = isScaleUnitSelected && (showAdvanceAwaiting || existing?.hasExactWeight == false)
 
     // Per-product + unit auto-fill for last saved pack weight (only if user hasn't manually edited weight)
     LaunchedEffect(productName, selectedUnit, isScaleUnitSelected, weightTouchedByUser, data.purchases) {
@@ -380,10 +383,13 @@ private fun PurchaseFullScreenOverlay(
         }
     }
 
-    val effectiveWeightUnknown = isScaleUnitSelected && weightUnknown
-    val effectiveNetWeight = if (isScaleUnitSelected && !effectiveWeightUnknown) {
-        netWeightText.toDoubleOrNull()?.takeIf { it > 0.0 }
-    } else null
+    val typedNetWeight = if (isScaleUnitSelected) netWeightText.toDoubleOrNull()?.takeIf { it > 0.0 } else null
+    val effectiveWeightUnknown = when {
+        !isScaleUnitSelected -> false
+        showWeightUnknownControl -> weightUnknown
+        else -> typedNetWeight == null
+    }
+    val effectiveNetWeight = if (isScaleUnitSelected && !effectiveWeightUnknown) typedNetWeight else null
     val effectiveNetUnit = if (effectiveNetWeight != null) netWeightUnit else ""
 
     val recentPackWeights = remember(productName, data.purchases, isScaleUnitSelected) {
@@ -440,13 +446,13 @@ private fun PurchaseFullScreenOverlay(
         else -> isPaid
     }
 
-    val autoPendingOnSave = storeId.isNotBlank() && (effectivePricePending || (amountText.isBlank() && parsedAmount <= 0.0))
+    val autoPendingOnSave = showPricePendingControl && (effectivePricePending || (amountText.isBlank() && parsedAmount <= 0.0))
     val amountRuleOk = autoPendingOnSave || parsedAmount > 0.0
-    val scaleWeightRuleOk = !isScaleUnitSelected || effectiveWeightUnknown || (effectiveNetWeight != null && effectiveNetWeight > 0.0)
+    val scaleWeightRuleOk = !isScaleUnitSelected || !showWeightUnknownControl || effectiveWeightUnknown || (effectiveNetWeight != null && effectiveNetWeight > 0.0)
     val canSubmit = productName.isNotBlank() && parsedQty > 0.0 && amountRuleOk && scaleWeightRuleOk
 
     val submitAction = {
-        val saveAsPending = storeId.isNotBlank() && (effectivePricePending || amountText.isBlank() || parsedAmount <= 0.0)
+        val saveAsPending = showPricePendingControl && (effectivePricePending || amountText.isBlank() || parsedAmount <= 0.0)
         if (saveAsPending && !pricePending) {
             pricePending = true
         }
@@ -646,26 +652,17 @@ private fun PurchaseFullScreenOverlay(
                     }
                 }
 
-                // Framed Price Pending toggle card (available whenever a store is selected)
+                // Clean borderless Price Pending toggle (only shown when Advance awaiting bill is enabled)
                 AnimatedVisibility(
-                    visible = storeId.isNotBlank(),
+                    visible = showPricePendingControl,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
-                    val amberBorder = palette.accentAmber.copy(alpha = if (palette.isDark) 0.58f else 0.48f)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp)
                             .testTag("toggle_price_pending")
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (effectivePricePending) amberSoft else palette.bgInput)
-                            .border(
-                                1.dp,
-                                if (effectivePricePending) amberBorder else palette.glassBorder,
-                                RoundedCornerShape(18.dp)
-                            )
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 val next = !pricePending
                                 pricePending = next
@@ -673,50 +670,27 @@ private fun PurchaseFullScreenOverlay(
                                     isPaid = false
                                 }
                             }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (effectivePricePending) palette.accentAmber.copy(alpha = 0.22f)
-                                        else palette.glassSubCard
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = if (effectivePricePending) palette.accentAmber else palette.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Price pending",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (effectivePricePending) palette.accentAmber else palette.textPrimary
-                                )
-                                Text(
-                                    text = if (effectivePricePending) {
-                                        "Logs delivery now; settles price when khata arrives"
-                                    } else {
-                                        "Turn on if bill amount isn't known yet"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                contentDescription = null,
+                                tint = if (effectivePricePending) palette.accentAmber else palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Price pending",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (effectivePricePending) palette.accentAmber else palette.textPrimary
+                            )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
                         Switch(
                             checked = effectivePricePending,
                             onCheckedChange = { next ->
@@ -737,13 +711,13 @@ private fun PurchaseFullScreenOverlay(
                     }
                 }
 
-                // Unit & Scale Unit sections separated by a semi-visible dotted line (horizontal swipeable rows)
+                // Unit & Scale Unit sections with tight uniform spacing and horizontal swipe
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Unit",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = palette.textSecondary,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(start = 4.dp)
                     )
                     Row(
                         modifier = Modifier
@@ -761,7 +735,7 @@ private fun PurchaseFullScreenOverlay(
                                     .background(if (active) palette.accentMint else palette.bgInput)
                                     .border(1.dp, if (active) palette.accentMint else palette.glassBorder, CircleShape)
                                     .clickable { selectedUnit = symText }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -774,11 +748,11 @@ private fun PurchaseFullScreenOverlay(
                         }
                     }
 
-                    // Semi-visible dotted divider separating Units from Scale Units
+                    // Compact semi-visible dotted divider separating Units from Scale Units
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp)
+                            .height(14.dp)
                             .testTag("unit_scale_dotted_divider"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -832,7 +806,7 @@ private fun PurchaseFullScreenOverlay(
                                     .background(if (active) palette.accentMint else palette.bgInput)
                                     .border(1.dp, if (active) palette.accentMint else palette.glassBorder, CircleShape)
                                     .clickable { selectedUnit = symText }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -850,7 +824,7 @@ private fun PurchaseFullScreenOverlay(
                                 .background(palette.bgInput)
                                 .border(1.dp, palette.glassBorder, CircleShape)
                                 .clickable { viewModel.openSheet(BasketSheet.UnitForm(returnToPurchase = true)) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text("+", style = MaterialTheme.typography.labelMedium, color = palette.accentMint)
@@ -858,32 +832,33 @@ private fun PurchaseFullScreenOverlay(
                     }
                 }
 
-                // Net Weight / Volume frame for Scale Units (pack, packet, carton, lot, pouch, etc.)
+                // Pack Weight / Volume inputs for Scale Units (clean, no outer wrapper card)
                 AnimatedVisibility(
                     visible = isScaleUnitSelected,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    GlassSubCard(modifier = Modifier.fillMaxWidth()) {
+                    val fieldWeightDisabled = showWeightUnknownControl && weightUnknown
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Pack weight / volume per $selectedUnit",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = palette.textSecondary
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OneUiTextField(
-                                value = if (effectiveWeightUnknown) "" else netWeightText,
+                                value = if (fieldWeightDisabled) "" else netWeightText,
                                 onValueChange = {
                                     netWeightText = it
                                     weightTouchedByUser = true
                                 },
-                                placeholder = if (effectiveWeightUnknown) "Weight unknown" else "e.g. 750",
-                                enabled = !effectiveWeightUnknown,
+                                placeholder = if (fieldWeightDisabled) "Weight unknown" else "e.g. 750",
+                                enabled = !fieldWeightDisabled,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier
                                     .weight(1.1f)
@@ -897,7 +872,7 @@ private fun PurchaseFullScreenOverlay(
                                     selectedLabel = measurementUnitOptions.find { it.id.equals(netWeightUnit, ignoreCase = true) }?.id ?: netWeightUnit,
                                     options = measurementUnitOptions,
                                     onSelect = {
-                                        if (!effectiveWeightUnknown) {
+                                        if (!fieldWeightDisabled) {
                                             netWeightUnit = it
                                             weightTouchedByUser = true
                                         }
@@ -907,16 +882,14 @@ private fun PurchaseFullScreenOverlay(
                             }
                         }
 
-                        if (!effectiveWeightUnknown && recentPackWeights.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Recent pack weights",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary
-                            )
-                            FlowRow(
+                        if (!fieldWeightDisabled && recentPackWeights.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(0.dp)
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 recentPackWeights.forEach { (wVal, wUnit) ->
                                     val chipLabel = "${LedgerMath.formatQuantity(wVal)} $wUnit"
@@ -952,85 +925,73 @@ private fun PurchaseFullScreenOverlay(
                         }
 
                         if (!unitConsistencyHint.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = unitConsistencyHint,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.accentAmber,
-                                modifier = Modifier.testTag("unit_consistency_hint")
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .testTag("unit_consistency_hint")
                             )
-                        } else if (!effectiveWeightUnknown && (effectiveNetWeight == null || effectiveNetWeight <= 0.0)) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                        } else if (showWeightUnknownControl && !weightUnknown && (effectiveNetWeight == null || effectiveNetWeight <= 0.0)) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Enter pack weight/volume or turn on Weight unknown below",
+                                text = "Enter pack weight/volume or turn on Weight unknown",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(start = 4.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val amberSoft = palette.accentAmber.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
-                        val amberBorder = palette.accentAmber.copy(alpha = if (palette.isDark) 0.58f else 0.48f)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .testTag("toggle_weight_unknown")
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (effectiveWeightUnknown) amberSoft else palette.bgInput)
-                                .border(
-                                    1.dp,
-                                    if (effectiveWeightUnknown) amberBorder else palette.glassBorder,
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable {
-                                    weightUnknown = !weightUnknown
-                                    weightTouchedByUser = true
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (showWeightUnknownControl) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("toggle_weight_unknown")
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        weightUnknown = !weightUnknown
+                                        weightTouchedByUser = true
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Scale,
-                                    contentDescription = null,
-                                    tint = if (effectiveWeightUnknown) palette.accentAmber else palette.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Scale,
+                                        contentDescription = null,
+                                        tint = if (weightUnknown) palette.accentAmber else palette.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                     Text(
                                         text = "Weight unknown",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (effectiveWeightUnknown) palette.accentAmber else palette.textPrimary
-                                    )
-                                    Text(
-                                        text = "Tracks dues only; skips unit-rate inflation",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (weightUnknown) palette.accentAmber else palette.textPrimary
                                     )
                                 }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = effectiveWeightUnknown,
-                                onCheckedChange = {
-                                    weightUnknown = it
-                                    weightTouchedByUser = true
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = palette.onAccent,
-                                    checkedTrackColor = palette.accentAmber,
-                                    checkedBorderColor = Color.Transparent,
-                                    uncheckedThumbColor = palette.textSecondary,
-                                    uncheckedTrackColor = palette.glassSubCard,
-                                    uncheckedBorderColor = palette.glassBorder
+                                Switch(
+                                    checked = weightUnknown,
+                                    onCheckedChange = {
+                                        weightUnknown = it
+                                        weightTouchedByUser = true
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = palette.onAccent,
+                                        checkedTrackColor = palette.accentAmber,
+                                        checkedBorderColor = Color.Transparent,
+                                        uncheckedThumbColor = palette.textSecondary,
+                                        uncheckedTrackColor = palette.glassSubCard,
+                                        uncheckedBorderColor = palette.glassBorder
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -1071,7 +1032,7 @@ private fun PurchaseFullScreenOverlay(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
@@ -1094,42 +1055,28 @@ private fun PurchaseFullScreenOverlay(
                                 modifier = Modifier.testTag("picker_purchase_store")
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(palette.bgInput)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (effectiveIsPaid) palette.accentMint.copy(alpha = 0.55f) else palette.glassBorder,
-                                    shape = RoundedCornerShape(18.dp)
-                                )
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Switch(
-                                checked = effectiveIsPaid,
-                                enabled = !effectivePricePending,
-                                onCheckedChange = { checked ->
-                                    if (storeId.isBlank()) {
-                                        isPaid = true
-                                        viewModel.showToast("Purchases with no store are always Cash Paid")
-                                    } else {
-                                        userToggledPaid = true
-                                        isPaid = checked
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = palette.onAccent,
-                                    checkedTrackColor = palette.accentMint,
-                                    checkedBorderColor = Color.Transparent,
-                                    uncheckedThumbColor = palette.textSecondary,
-                                    uncheckedTrackColor = palette.glassSubCard,
-                                    uncheckedBorderColor = palette.glassBorder
-                                ),
-                                modifier = Modifier.testTag("switch_purchase_paid")
-                            )
-                        }
+                        Switch(
+                            checked = effectiveIsPaid,
+                            enabled = !effectivePricePending,
+                            onCheckedChange = { checked ->
+                                if (storeId.isBlank()) {
+                                    isPaid = true
+                                    viewModel.showToast("Purchases with no store are always Cash Paid")
+                                } else {
+                                    userToggledPaid = true
+                                    isPaid = checked
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.onAccent,
+                                checkedTrackColor = palette.accentMint,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedThumbColor = palette.textSecondary,
+                                uncheckedTrackColor = palette.glassSubCard,
+                                uncheckedBorderColor = palette.glassBorder
+                            ),
+                            modifier = Modifier.testTag("switch_purchase_paid")
+                        )
                     }
                 }
 
@@ -1144,53 +1091,44 @@ private fun PurchaseFullScreenOverlay(
                 )
             }
 
-            // Clean framed bottom bar (no blur) lifted well clear of the Android chin / navigation bar
+            // Clean bottom action buttons with no extra tile background, well clear of the navigation bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
-                    .padding(top = 6.dp, bottom = 14.dp)
+                    .padding(top = 8.dp, bottom = 16.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(palette.glassCard)
-                        .border(1.dp, palette.glassBorder, RoundedCornerShape(24.dp))
-                        .padding(10.dp)
-                ) {
-                    if (existing != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OneUiDangerButton(
-                                text = "Delete",
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("delete_purchase_button"),
-                                onClick = { viewModel.deletePurchase(existing.id) }
-                            )
-                            OneUiPrimaryButton(
-                                text = "Update",
-                                enabled = canSubmit,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("submit_purchase_button"),
-                                onClick = submitAction
-                            )
-                        }
-                    } else {
+                if (existing != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OneUiDangerButton(
+                            text = "Delete",
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("delete_purchase_button"),
+                            onClick = { viewModel.deletePurchase(existing.id) }
+                        )
                         OneUiPrimaryButton(
-                            text = "Save",
+                            text = "Update",
                             enabled = canSubmit,
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .testTag("submit_purchase_button"),
                             onClick = submitAction
                         )
                     }
+                } else {
+                    OneUiPrimaryButton(
+                        text = "Save",
+                        enabled = canSubmit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("submit_purchase_button"),
+                        onClick = submitAction
+                    )
                 }
             }
         }

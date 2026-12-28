@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +45,8 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,8 +62,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +69,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.BuildConfig
-import com.example.R
 import com.example.data.model.AccentColor
 import com.example.data.model.BasketDataSnapshot
 import com.example.data.model.BudgetEntity
@@ -1169,7 +1166,7 @@ fun SettingsScreen(
     onOpenClearData: () -> Unit,
     onOpenUnits: () -> Unit,
     onOpenCategories: () -> Unit,
-    onOpenAboutApp: () -> Unit
+    onSetAdvanceAwaitingBill: (Boolean) -> Unit
 ) {
     val palette = BasketThemeTokens.palette
     val haptic = LocalHapticFeedback.current
@@ -1645,6 +1642,55 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = palette.glassBorder, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Advance awaiting bill mode toggle (controls Price pending & Weight unknown in Add Purchase)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_advance_awaiting_bill_row")
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSetAdvanceAwaitingBill(!data.settings.advanceAwaitingBill)
+                    }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Advance awaiting bill",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = "Show Price pending & Weight unknown options in Add Purchase",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = data.settings.advanceAwaitingBill,
+                    onCheckedChange = { enabled ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSetAdvanceAwaitingBill(enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.onAccent,
+                        checkedTrackColor = palette.accentMint,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.glassSubCard,
+                        uncheckedBorderColor = palette.glassBorder
+                    ),
+                    modifier = Modifier.testTag("settings_advance_awaiting_bill_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = palette.glassBorder, thickness = 1.dp)
             Spacer(modifier = Modifier.height(14.dp))
 
             // Default Date Option
@@ -1768,42 +1814,6 @@ fun SettingsScreen(
                     showAddScaleUnitDialog = false
                 }
             )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        OneUiSectionHeader(title = "About")
-        GlassCard(
-            modifier = Modifier.testTag("settings_about_app"),
-            onClick = onOpenAboutApp
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_basket_logo),
-                        contentDescription = stringResource(id = R.string.cd_basket_logo),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text("About App", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                        Text("v ${BuildConfig.VERSION_NAME} • All features, user manual & GitHub", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                    }
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Open About App",
-                    tint = palette.textSecondary
-                )
-            }
         }
     }
 }

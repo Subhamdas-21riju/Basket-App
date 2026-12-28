@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.BasketBackupCodec
+import com.example.data.model.AccentColor
+import com.example.data.model.AppSettings
 import com.example.data.model.BasketDataSnapshot
 import com.example.data.model.HomeSpendingTimeframe
 import com.example.data.model.PaymentEntity
@@ -410,5 +412,22 @@ class TwoStageKhataTest {
         assertNull(unknownWeightEst.unitRate)
         assertEquals(180.0, unknownWeightEst.perQtyRate ?: 0.0, 0.01)
         assertEquals("pouch", unknownWeightEst.perQtyUnitLabel)
+    }
+
+    @Test
+    fun `advance awaiting bill setting defaults off, preserves blue default accent, and roundtrips in json`() {
+        val defaults = AppSettings()
+        assertFalse(defaults.advanceAwaitingBill)
+        assertEquals(AccentColor.BLUE, defaults.accentColor)
+
+        val enabledSnapshot = BasketDataSnapshot(
+            settings = defaults.copy(advanceAwaitingBill = true)
+        )
+        val json = BasketBackupCodec.toJson(enabledSnapshot)
+        val restored = BasketBackupCodec.fromJson(json)
+        assertTrue(restored.settings.advanceAwaitingBill)
+
+        val legacyWithoutField = BasketBackupCodec.fromJson("""{"purchases": [], "stores": []}""")
+        assertFalse(legacyWithoutField.settings.advanceAwaitingBill)
     }
 }

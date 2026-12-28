@@ -855,6 +855,12 @@ class BasketViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setAdvanceAwaitingBill(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setAdvanceAwaitingBill(enabled)
+        }
+    }
+
     fun clearAllData() {
         viewModelScope.launch {
             repository.clearAllData()

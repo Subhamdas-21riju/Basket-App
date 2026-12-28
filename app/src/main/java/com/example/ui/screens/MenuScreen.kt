@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Notifications
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.model.BasketDataSnapshot
 import com.example.domain.LedgerMath
 import com.example.ui.components.GlassCard
@@ -123,7 +125,8 @@ fun MenuTabScreen(
         MenuTileItem(BasketSubScreen.Budgets, "Budgets", "Set monthly spending limits.", Icons.Rounded.AccountBalanceWallet, palette.accentRed, "menu_budgets"),
         MenuTileItem(BasketSubScreen.PriceWatch, "Price Watch", "Search & track all product prices.", Icons.AutoMirrored.Rounded.TrendingUp, palette.accentMint, "menu_price_watch"),
         MenuTileItem(BasketSubScreen.Reminders, "Reminders", "Payment and shopping alerts.", Icons.Rounded.Notifications, palette.accentAmber, "menu_reminders"),
-        MenuTileItem(BasketSubScreen.Settings, "Settings", "Themes, scale units, dates & backup.", Icons.Rounded.Settings, palette.accentPurple, "menu_settings")
+        MenuTileItem(BasketSubScreen.Settings, "Settings", "Themes, scale units, dates & backup.", Icons.Rounded.Settings, palette.accentPurple, "menu_settings"),
+        MenuTileItem(BasketSubScreen.AboutApp, "About App", "v ${BuildConfig.VERSION_NAME} · Features & guide.", Icons.Rounded.Info, palette.accentMint, "menu_about_app")
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {

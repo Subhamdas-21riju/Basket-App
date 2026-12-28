@@ -574,7 +574,7 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                             onOpenClearData = { viewModel.openSheet(BasketSheet.ClearDataConfirm) },
                             onOpenUnits = { viewModel.pushScreen(BasketSubScreen.Units) },
                             onOpenCategories = { viewModel.pushScreen(BasketSubScreen.Categories) },
-                            onOpenAboutApp = { viewModel.pushScreen(BasketSubScreen.AboutApp) }
+                            onSetAdvanceAwaitingBill = { viewModel.setAdvanceAwaitingBill(it) }
                         )
                         BasketSubScreen.AboutApp -> AboutAppScreen(
                             data = state.data,
@@ -615,8 +615,8 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                 .widthIn(max = 560.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Top ambient status-bar edge blending blur (visible even before sticky bar drops in)
-            if (!showStickyBar) {
+            // Top ambient status-bar edge blending blur (engages smoothly once scrolling starts)
+            if (!showStickyBar && activeScrollState.value > 4) {
                 FrostedEdgeBlendBlur(
                     backdropState = backdropState,
                     edge = BlendEdge.TOP,

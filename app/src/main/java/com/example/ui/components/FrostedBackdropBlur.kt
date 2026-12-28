@@ -252,16 +252,16 @@ fun FrostedEdgeBlendBlur(
         when (edge) {
             BlendEdge.TOP -> Brush.verticalGradient(
                 0.0f to Color.Black,
-                0.48f to Color.Black.copy(alpha = 0.94f),
-                0.76f to Color.Black.copy(alpha = 0.52f),
-                0.92f to Color.Black.copy(alpha = 0.14f),
+                0.58f to Color.Black.copy(alpha = 0.98f),
+                0.80f to Color.Black.copy(alpha = 0.62f),
+                0.94f to Color.Black.copy(alpha = 0.16f),
                 1.0f to Color.Transparent
             )
             BlendEdge.BOTTOM -> Brush.verticalGradient(
                 0.0f to Color.Transparent,
-                0.12f to Color.Black.copy(alpha = 0.14f),
-                0.32f to Color.Black.copy(alpha = 0.54f),
-                0.62f to Color.Black.copy(alpha = 0.94f),
+                0.14f to Color.Black.copy(alpha = 0.16f),
+                0.36f to Color.Black.copy(alpha = 0.60f),
+                0.66f to Color.Black.copy(alpha = 0.96f),
                 1.0f to Color.Black
             )
         }
@@ -269,9 +269,9 @@ fun FrostedEdgeBlendBlur(
 
     val tintOverlayColor = remember(tintColor, isDark, blurRenderEffect) {
         val alpha = if (blurRenderEffect != null) {
-            if (isDark) 0.54f else 0.48f
+            if (isDark) 0.78f else 0.76f
         } else {
-            if (isDark) 0.88f else 0.84f
+            if (isDark) 0.94f else 0.92f
         }
         tintColor.copy(alpha = alpha)
     }

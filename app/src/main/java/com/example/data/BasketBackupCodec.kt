@@ -180,6 +180,7 @@ object BasketBackupCodec {
             put("defaultDateMode", snapshot.settings.defaultDateMode.key)
             put("lastPurchaseDate", snapshot.settings.lastPurchaseDate)
             put("priorityTile", snapshot.settings.priorityTile.key)
+            put("advanceAwaitingBill", snapshot.settings.advanceAwaitingBill)
         })
         return root.toString(2)
     }
@@ -471,7 +472,8 @@ object BasketBackupCodec {
             homeSpendingTimeframe = com.example.data.model.HomeSpendingTimeframe.fromKey(settingsObj?.optString("homeSpendingTimeframe")),
             defaultDateMode = com.example.data.model.DefaultDateMode.fromKey(settingsObj?.optString("defaultDateMode")),
             lastPurchaseDate = settingsObj?.optString("lastPurchaseDate").orEmpty(),
-            priorityTile = com.example.data.model.PriorityMenuTile.fromKey(settingsObj?.optString("priorityTile"))
+            priorityTile = com.example.data.model.PriorityMenuTile.fromKey(settingsObj?.optString("priorityTile")),
+            advanceAwaitingBill = settingsObj?.optBoolean("advanceAwaitingBill", false) ?: false
         )
 
         return BasketDataSnapshot(

@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -35,6 +36,7 @@ class SettingsDataStore(private val context: Context) {
     private val defaultDateModeKey = stringPreferencesKey("default_date_mode")
     private val lastPurchaseDateKey = stringPreferencesKey("last_purchase_date")
     private val priorityTileKey = stringPreferencesKey("priority_tile")
+    private val advanceAwaitingBillKey = booleanPreferencesKey("advance_awaiting_bill")
 
     val settingsFlow: Flow<AppSettings> = context.basketPrefsDataStore.data.map { prefs ->
         AppSettings(
@@ -49,7 +51,8 @@ class SettingsDataStore(private val context: Context) {
             homeSpendingTimeframe = HomeSpendingTimeframe.fromKey(prefs[homeTimeframeKey]),
             defaultDateMode = DefaultDateMode.fromKey(prefs[defaultDateModeKey]),
             lastPurchaseDate = prefs[lastPurchaseDateKey].orEmpty(),
-            priorityTile = PriorityMenuTile.fromKey(prefs[priorityTileKey])
+            priorityTile = PriorityMenuTile.fromKey(prefs[priorityTileKey]),
+            advanceAwaitingBill = prefs[advanceAwaitingBillKey] ?: false
         )
     }
 
@@ -105,6 +108,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setPriorityTile(tile: PriorityMenuTile) {
         context.basketPrefsDataStore.edit { prefs -> prefs[priorityTileKey] = tile.key }
+    }
+
+    suspend fun setAdvanceAwaitingBill(enabled: Boolean) {
+        context.basketPrefsDataStore.edit { prefs -> prefs[advanceAwaitingBillKey] = enabled }
     }
 
     private fun encodeStringList(items: List<String>): String {

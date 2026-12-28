@@ -306,6 +306,9 @@ class BasketRepository(
     suspend fun setPriorityTile(tile: PriorityMenuTile) =
         settingsStore.setPriorityTile(tile)
 
+    suspend fun setAdvanceAwaitingBill(enabled: Boolean) =
+        settingsStore.setAdvanceAwaitingBill(enabled)
+
     // Clear & Import
     suspend fun clearAllData() {
         dao.clearAllAndSeedUnits(defaultUnits())
@@ -320,6 +323,7 @@ class BasketRepository(
         settingsStore.setDefaultDateMode(DefaultDateMode.TODAY)
         settingsStore.setLastPurchaseDate("")
         settingsStore.setPriorityTile(PriorityMenuTile.SHOPPING_PLAN)
+        settingsStore.setAdvanceAwaitingBill(false)
     }
 
     suspend fun restoreSnapshot(snapshot: BasketDataSnapshot) {
@@ -345,6 +349,7 @@ class BasketRepository(
         settingsStore.setHomeSpendingTimeframe(snapshot.settings.homeSpendingTimeframe)
         settingsStore.setDefaultDateMode(snapshot.settings.defaultDateMode)
         settingsStore.setPriorityTile(snapshot.settings.priorityTile)
+        settingsStore.setAdvanceAwaitingBill(snapshot.settings.advanceAwaitingBill)
         if (snapshot.settings.lastPurchaseDate.isNotBlank()) {
             settingsStore.setLastPurchaseDate(snapshot.settings.lastPurchaseDate)
         }
