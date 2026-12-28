@@ -294,4 +294,121 @@ class TwoStageKhataTest {
         assertEquals(0.0, parsedCsv[1].amount, 0.001)
         assertEquals(5.0, parsedCsv[1].packWeight ?: 0.0, 0.001)
     }
+
+    @Test
+    fun `last exact pack weight prioritizes matching product and unit then falls back across scale units`() {
+        val purchases = listOf(
+            PurchaseEntity(
+                id = "o1", productName = "Refined oil", quantity = 1.0, unit = "carton",
+                amount = 1500.0, date = "2026-01-10", storeId = "s1", createdAt = 100L,
+                netWeightValue = 1000.0, netWeightUnit = "ml", packWeight = 1000.0, packUnit = "ml", baseQty = 1000.0
+            ),
+            PurchaseEntity(
+                id = "o2", productName = "Refined oil", quantity = 2.0, unit = "pouch",
+                amount = 320.0, date = "2026-02-10", storeId = "s1", createdAt = 200L,
+                netWeightValue = 910.0, netWeightUnit = "g", packWeight = 910.0, packUnit = "g", baseQty = 1820.0
+            ),
+            PurchaseEntity(
+                id = "o3", productName = "Refined oil", quantity = 1.0, unit = "pouch",
+                amount = 180.0, date = "2026-03-10", storeId = "s1", createdAt = 300L,
+                weightConfidence = PurchaseEntity.WEIGHT_CONFIDENCE_UNKNOWN
+            ),
+            PurchaseEntity(
+                id = "other", productName = "Atta", quantity = 1.0, unit = "pouch",
+                amount = 250.0, date = "2026-04-01", storeId = "s1", createdAt = 400L,
+                netWeightValue = 5.0, netWeightUnit = "Kg", packWeight = 5.0, packUnit = "Kg", baseQty = 5.0
+            )
+        )
+
+        // Exact (product + unit) match returns 910 g (ignores unknown-weight o3 and other product)
+        val pouchWeight = LedgerMath.lastExactPackWeightForProduct("Refined oil", "pouch", purchases)
+        assertEquals(910.0 to "g", pouchWeight)
+
+        // Different unit on same product prioritizes that unit's latest exact weight
+        val cartonWeight = LedgerMath.lastExactPackWeightForProduct("Refined oil", "carton", purchases)
+        assertEquals(1000.0 to "ml", cartonWeight)
+
+        // New scale unit for same product falls back to most recent exact pack weight across any unit (o2)
+        val lotWeight = LedgerMath.lastExactPackWeightForProduct("Refined oil", "lot", purchases)
+        assertEquals(910.0 to "g", lotWeight)
+
+        // Unrecorded product returns null
+        assertNull(LedgerMath.lastExactPackWeightForProduct("Sugar", "pouch", purchases))
+    }
+
+    @Test
+    fun `computePurchaseEstimate calculates live rate, weight-based estimate, and weight-unknown fallback`() {
+        val history = listOf(
+            PurchaseEntity(
+                id = "h1", productName = "Refined oil", quantity = 2.0, unit = "pouch",
+                amount = 360.0, date = "2026-02-01", storeId = "s1", createdAt = 100L,
+                netWeightValue = 900.0, netWeightUnit = "g", packWeight = 900.0, packUnit = "g", baseQty = 1800.0
+            ),
+            PurchaseEntity(
+                id = "h_pending", productName = "Refined oil", quantity = 1.0, unit = "pouch",
+                amount = 0.0, date = "2026-03-01", storeId = "s1", createdAt = 200L,
+                netWeightValue = 800.0, netWeightUnit = "g", packWeight = 800.0, packUnit = "g", baseQty = 800.0,
+                priceStatus = PurchaseEntity.PRICE_STATUS_AWAITING
+            )
+        )
+
+        // 1. Live priced mode: computes unit rate
+        val live = LedgerMath.computePurchaseEstimate(
+            productName = "Refined oil",
+            quantity = 2.0,
+            unitSymbol = "pouch",
+            enteredAmount = 320.0,
+            packWeight = 800.0,
+            packUnit = "g",
+            isScaleUnit = true,
+            pricePending = false,
+            weightUnknown = false,
+            purchases = history,
+            units = units
+        )
+        assertNotNull(live)
+        assertFalse(live!!.isFromHistory)
+        assertEquals(200.0, live.unitRate ?: 0.0, 0.01)
+        assertEquals("kg", live.unitRateBaseLabel)
+
+        // 2. Price pending with known weight (2 x 800 g = 1.6 kg at historical ₹200/kg -> Est ₹320)
+        val pendingWithWeight = LedgerMath.computePurchaseEstimate(
+            productName = "Refined oil",
+            quantity = 2.0,
+            unitSymbol = "pouch",
+            enteredAmount = 0.0,
+            packWeight = 800.0,
+            packUnit = "g",
+            isScaleUnit = true,
+            pricePending = true,
+            weightUnknown = false,
+            purchases = history,
+            units = units
+        )
+        assertNotNull(pendingWithWeight)
+        assertTrue(pendingWithWeight!!.isFromHistory)
+        assertEquals(320.0, pendingWithWeight.estimatedAmount, 0.01)
+        assertEquals(200.0, pendingWithWeight.unitRate ?: 0.0, 0.01)
+
+        // 3. Price pending & Weight unknown (3 pouches at last ₹180/pouch -> Est ₹540)
+        val unknownWeightEst = LedgerMath.computePurchaseEstimate(
+            productName = "Refined oil",
+            quantity = 3.0,
+            unitSymbol = "pouch",
+            enteredAmount = 0.0,
+            packWeight = null,
+            packUnit = "",
+            isScaleUnit = true,
+            pricePending = true,
+            weightUnknown = true,
+            purchases = history,
+            units = units
+        )
+        assertNotNull(unknownWeightEst)
+        assertTrue(unknownWeightEst!!.isFromHistory)
+        assertEquals(540.0, unknownWeightEst.estimatedAmount, 0.01)
+        assertNull(unknownWeightEst.unitRate)
+        assertEquals(180.0, unknownWeightEst.perQtyRate ?: 0.0, 0.01)
+        assertEquals("pouch", unknownWeightEst.perQtyUnitLabel)
+    }
 }

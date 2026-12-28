@@ -25,7 +25,7 @@ object BasketThemeTokens {
 @Composable
 fun BasketTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    accentColor: AccentColor = AccentColor.MINT,
+    accentColor: AccentColor = AccentColor.BLUE,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()

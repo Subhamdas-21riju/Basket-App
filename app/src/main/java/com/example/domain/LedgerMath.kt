@@ -72,6 +72,15 @@ data class SettleRowPreview(
     val hasBaseline: Boolean
 )
 
+data class PurchaseEstimate(
+    val estimatedAmount: Double,
+    val unitRate: Double?,
+    val unitRateBaseLabel: String?,
+    val perQtyRate: Double?,
+    val perQtyUnitLabel: String?,
+    val isFromHistory: Boolean
+)
+
 object LedgerMath {
     const val CASH_ONLY_FILTER = "__cash_only__"
 
@@ -264,6 +273,36 @@ object LedgerMath {
                 }
             }
         return result
+    }
+
+    /**
+     * Looks up the latest saved exact pack weight for [productName]:
+     * matches both [productName] and [selectedUnit] first, then falls back to
+     * the product's most recent exact pack weight across any scale unit.
+     */
+    fun lastExactPackWeightForProduct(
+        productName: String,
+        selectedUnit: String,
+        purchases: List<PurchaseEntity>
+    ): Pair<Double, String>? {
+        val key = productName.trim().lowercase(Locale.US)
+        if (key.isBlank()) return null
+        val exactSorted = purchases
+            .filter {
+                it.productName.trim().lowercase(Locale.US) == key &&
+                    it.hasExactWeight &&
+                    (it.effectivePackWeight ?: 0.0) > 0.0 &&
+                    it.effectivePackUnit.isNotBlank()
+            }
+            .sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt })
+        if (exactSorted.isEmpty()) return null
+
+        val unitTrim = selectedUnit.trim()
+        val match = (if (unitTrim.isNotBlank()) {
+            exactSorted.firstOrNull { it.unit.equals(unitTrim, ignoreCase = true) }
+        } else null) ?: exactSorted.first()
+        val pw = match.effectivePackWeight ?: return null
+        return pw to match.effectivePackUnit
     }
 
     fun previousExactUnitHint(
@@ -527,6 +566,140 @@ object LedgerMath {
             deltaVsLastExact = delta,
             deltaBaseLabel = currentNorm.baseLabel,
             hasBaseline = lastCompatible != null
+        )
+    }
+
+    private fun normalizedCountAndBase(
+        quantity: Double,
+        unitSymbol: String,
+        units: List<UnitEntity>,
+        netWeightValue: Double? = null,
+        netWeightUnit: String = ""
+    ): Pair<Double, String> {
+        val useNet = netWeightValue != null && netWeightValue > 0.0 && netWeightUnit.isNotBlank()
+        val effectiveQty = if (useNet) quantity * netWeightValue!! else quantity
+        val effectiveSymbol = (if (useNet) netWeightUnit else unitSymbol).trim()
+        val lowerSym = effectiveSymbol.lowercase(Locale.US)
+
+        if (lowerSym == "g") {
+            return if (effectiveQty >= 1000.0) {
+                (effectiveQty / 1000.0) to "kg"
+            } else {
+                (effectiveQty / 100.0) to "100 g"
+            }
+        }
+        if (lowerSym == "ml") {
+            return if (effectiveQty >= 1000.0) {
+                (effectiveQty / 1000.0) to "L"
+            } else {
+                (effectiveQty / 100.0) to "100 ml"
+            }
+        }
+        val unit = getUnitBySymbol(effectiveSymbol, units)
+        val baseLabel = shortBaseLabel(unit.baseLabel.ifBlank { "1 ${unit.symbol}" })
+        val factor = if (unit.factorToBase > 0.0) unit.factorToBase else 1.0
+        return (effectiveQty * factor) to baseLabel
+    }
+
+    fun computePurchaseEstimate(
+        productName: String,
+        quantity: Double,
+        unitSymbol: String,
+        enteredAmount: Double,
+        packWeight: Double?,
+        packUnit: String,
+        isScaleUnit: Boolean,
+        pricePending: Boolean,
+        weightUnknown: Boolean,
+        purchases: List<PurchaseEntity>,
+        units: List<UnitEntity>,
+        excludePurchaseId: String? = null
+    ): PurchaseEstimate? {
+        if (quantity <= 0.0) return null
+
+        val effectivePw = if (!weightUnknown && isScaleUnit) packWeight?.takeIf { it > 0.0 } else null
+        val effectivePu = if (effectivePw != null) packUnit.trim() else ""
+
+        // Live unit rate when user typed an explicit amount
+        if (!pricePending && enteredAmount > 0.0) {
+            if (weightUnknown) return null
+            if (isScaleUnit && effectivePw == null) return null
+            val norm = computeNormalizedUnitPrice(
+                amount = enteredAmount,
+                quantity = quantity,
+                unitSymbol = unitSymbol,
+                units = units,
+                netWeightValue = effectivePw,
+                netWeightUnit = effectivePu
+            )
+            return PurchaseEstimate(
+                estimatedAmount = enteredAmount,
+                unitRate = norm.unitPrice,
+                unitRateBaseLabel = norm.baseLabel,
+                perQtyRate = null,
+                perQtyUnitLabel = null,
+                isFromHistory = false
+            )
+        }
+
+        // Historical estimate when Price pending / amount blank (or even when Weight unknown)
+        val key = productName.trim().lowercase(Locale.US)
+        if (key.isBlank()) return null
+
+        val pricedHistory = purchases
+            .filter {
+                it.id != excludePurchaseId &&
+                    it.productName.trim().lowercase(Locale.US) == key &&
+                    it.isPriced &&
+                    it.amount > 0.0 &&
+                    it.quantity > 0.0
+            }
+            .sortedWith(compareByDescending<PurchaseEntity> { it.date }.thenByDescending { it.createdAt })
+
+        if (pricedHistory.isEmpty()) return null
+
+        val canUseWeightRate = !weightUnknown && (!isScaleUnit || effectivePw != null)
+        if (canUseWeightRate) {
+            val (curBaseCount, curBaseLabel) = normalizedCountAndBase(
+                quantity = quantity,
+                unitSymbol = unitSymbol,
+                units = units,
+                netWeightValue = effectivePw,
+                netWeightUnit = effectivePu
+            )
+            if (curBaseCount > 0.0) {
+                val exactHistory = pricedHistory.filter { it.hasExactWeight }
+                for (cand in exactHistory) {
+                    val candNorm = computeNormalizedUnitPrice(cand, units)
+                    val convertedRate = convertPriceToTargetBase(candNorm, curBaseLabel)
+                    if (convertedRate != null && convertedRate > 0.0) {
+                        val est = round((convertedRate * curBaseCount) * 100.0) / 100.0
+                        return PurchaseEstimate(
+                            estimatedAmount = est,
+                            unitRate = convertedRate,
+                            unitRateBaseLabel = curBaseLabel,
+                            perQtyRate = null,
+                            perQtyUnitLabel = null,
+                            isFromHistory = true
+                        )
+                    }
+                }
+            }
+        }
+
+        // Fallback: use last paid price per quantity / pack (handles Weight unknown or unit changes)
+        val fallbackEntry = pricedHistory.firstOrNull { it.unit.equals(unitSymbol.trim(), ignoreCase = true) }
+            ?: pricedHistory.first()
+        val rawPerQty = fallbackEntry.amount / fallbackEntry.quantity
+        val perQtyRounded = round(rawPerQty * 100.0) / 100.0
+        val estAmount = round((rawPerQty * quantity) * 100.0) / 100.0
+        return PurchaseEstimate(
+            estimatedAmount = estAmount,
+            unitRate = null,
+            unitRateBaseLabel = null,
+            perQtyRate = perQtyRounded,
+            perQtyUnitLabel = fallbackEntry.unit,
+            isFromHistory = true
         )
     }
 

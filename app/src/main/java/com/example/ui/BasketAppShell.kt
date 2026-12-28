@@ -53,8 +53,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.ui.components.AmbientMintBackdrop
+import com.example.ui.components.BlendEdge
 import com.example.ui.components.FloatingAddPurchasePill
 import com.example.ui.components.FloatingGlassBottomNav
+import com.example.ui.components.FrostedEdgeBlendBlur
 import com.example.ui.components.OneUiIconButton
 import com.example.ui.components.OneUiStickyTopBar
 import com.example.ui.components.OneUiToastPill
@@ -64,6 +66,7 @@ import com.example.ui.components.oneUiElasticOverscroll
 import com.example.ui.components.rememberBackdropBlurState
 import com.example.ui.components.rememberOneUiElasticOverscrollState
 import com.example.ui.components.toSubScreen
+import com.example.ui.theme.BasketThemeTokens
 import com.example.ui.screens.AboutAppScreen
 import com.example.ui.screens.AllPriceChangesScreen
 import com.example.ui.screens.AnalysisTabScreen
@@ -316,6 +319,7 @@ fun BasketAppShell(viewModel: BasketViewModel) {
         }
     )
 
+    val palette = BasketThemeTokens.palette
     val navTransitionKey = remember(state.activeTab, state.backStack) {
         RouteTransitionKey(
             route = routeKey,
@@ -325,6 +329,7 @@ fun BasketAppShell(viewModel: BasketViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
         // Backdrop Source Layer (Ambient Orbs + Elastic Scrollable Content) captured on GPU for real-time frosted blur
         Box(
             modifier = Modifier
@@ -610,7 +615,27 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                 .widthIn(max = 560.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Collapsible Sticky One UI Frosted Header
+            // Top ambient status-bar edge blending blur (visible even before sticky bar drops in)
+            if (!showStickyBar) {
+                FrostedEdgeBlendBlur(
+                    backdropState = backdropState,
+                    edge = BlendEdge.TOP,
+                    tintColor = palette.bgTop,
+                    isDark = palette.isDark,
+                    blurRadius = 22.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                ) {
+                    Spacer(
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .height(26.dp)
+                    )
+                }
+            }
+
+            // Collapsible Sticky One UI Frosted Header with smooth edge blending blur
             Box(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                 OneUiStickyTopBar(
                     visible = showStickyBar,
@@ -693,7 +718,7 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                                     OneUiIconButton(
                                         icon = tile.icon(),
                                         contentDescription = tile.label,
-                                        tint = com.example.ui.theme.BasketThemeTokens.palette.accentMint,
+                                        tint = palette.accentMint,
                                         size = 48.dp,
                                         onClick = { viewModel.pushScreen(tile.toSubScreen()) }
                                     )
@@ -701,6 +726,24 @@ fun BasketAppShell(viewModel: BasketViewModel) {
                             }
                         }
                     }
+                )
+            }
+
+            // Bottom progressive blending blur behind Floating Add Pill & Capsule Bottom Nav
+            FrostedEdgeBlendBlur(
+                backdropState = backdropState,
+                edge = BlendEdge.BOTTOM,
+                tintColor = palette.bgBottom,
+                isDark = palette.isDark,
+                blurRadius = 26.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
+                Spacer(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .height(if (showFab) 168.dp else 112.dp)
                 )
             }
 
@@ -734,12 +777,13 @@ fun BasketAppShell(viewModel: BasketViewModel) {
         }
     }
 
-    // Interactive Frosted Bottom Sheet Modal
-    BasketSheetHost(
-        sheet = state.activeSheet,
-        data = state.data,
-        viewModel = viewModel,
-        onExportJson = triggerJsonExport,
-        onExportAllCsv = triggerAllCsvExport
-    )
+        // Interactive Sheet / Full-Screen Overlay Host
+        BasketSheetHost(
+            sheet = state.activeSheet,
+            data = state.data,
+            viewModel = viewModel,
+            onExportJson = triggerJsonExport,
+            onExportAllCsv = triggerAllCsvExport
+        )
+    }
 }

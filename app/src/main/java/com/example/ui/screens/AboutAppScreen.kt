@@ -112,18 +112,18 @@ fun AboutAppScreen(
         listOf(
             FeatureGuideItem(
                 Icons.AutoMirrored.Rounded.ReceiptLong,
-                "Two-Stage Kirana Khata (Awaiting Bill) — v 2.0",
+                "Two-Stage Kirana Khata (Awaiting Bill) — v 2.1.0",
                 "Log product pack weights on delivery day with 'Price pending' ON (whenever a store is selected) and settle exact prices weeks later when your physical khata returns. Pending entries show an amber Pending badge and stay strictly excluded from spending, dues, budgets, and price charts until settled. Tap the 'X items awaiting bill' banner in Months, Stores, or Menu → Awaiting Bills to open the Settle Khata sheet with live unit-rate previews, shrinkflation delta alerts, and a sticky Entered Total cross-check footer."
             ),
             FeatureGuideItem(
                 Icons.Rounded.ShoppingBasket,
-                "Full-Screen Add Purchase & Paid/Unpaid Toggle",
-                "Opens Add and Edit Purchase in a spacious full-screen view. Includes an ON/OFF Paid/Unpaid switch right next to the 'Brought from' store selector (ON records the store payment automatically as Paid; OFF logs it as Unpaid in store dues). Leaving 'Brought from' unselected counts the purchase as Cash Paid with zero due and requires an immediate amount."
+                "Frosted Add & Edit Purchase with Inline Estimates",
+                "Opens Add and Edit Purchase with live frosted-glass header and bottom action bar (Save in Add mode; side-by-side Delete & Update in Edit mode), ON/OFF Paid/Unpaid store toggle, and an inline quantity estimate line that calculates expected cost from historical unit rates or last paid price per quantity even when price or weight is pending."
             ),
             FeatureGuideItem(
                 Icons.Rounded.Straighten,
-                "Scale Units, Recent Weight Quick-Chips & Weight Unknown",
-                "Create custom scale/container units (pack, carton, lot, etc.) under Settings → Customization → Scale Unit. Picking a scale unit reveals pack-weight inputs plus up to 3 tappable recent pack-weight quick-chips from past purchases, an inline unit-consistency hint if the base unit family differs, and an optional 'Weight unknown' toggle when a label is missing (tracks rupees in spending/dues while excluding from inflation math). Unit rates normalize g to kg (displaying per 100 g below 1000 g) and ml to L everywhere."
+                "Scale Units, Auto-Filled Pack Weight & Weight Unknown",
+                "Units and Scale Units (packet, carton, lot, pouch, etc.) are cleanly separated. Selecting a product and scale unit automatically pre-fills its last saved pack weight (still freely editable), shows up to 3 recent pack-weight quick-chips, warns on unit-family mismatches, and supports 'Weight unknown' when labels are missing. Unit rates normalize g to kg (showing 100 g below 1000 g) and ml to L everywhere."
             ),
             FeatureGuideItem(
                 Icons.Rounded.DashboardCustomize,

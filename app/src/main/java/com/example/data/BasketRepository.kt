@@ -310,7 +310,7 @@ class BasketRepository(
     suspend fun clearAllData() {
         dao.clearAllAndSeedUnits(defaultUnits())
         settingsStore.setThemeMode(ThemeMode.SYSTEM)
-        settingsStore.setAccentColor(AccentColor.MINT)
+        settingsStore.setAccentColor(AccentColor.BLUE)
         settingsStore.setCurrencySymbol("₹")
         settingsStore.setLastStoreId("")
         settingsStore.setScaleUnits(defaultScaleUnits())

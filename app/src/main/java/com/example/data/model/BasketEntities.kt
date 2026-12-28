@@ -164,7 +164,7 @@ enum class AccentColor(val key: String, val label: String) {
     MONOCHROME("monochrome", "Black & White");
 
     companion object {
-        fun fromKey(key: String?): AccentColor = entries.find { it.key == key } ?: MINT
+        fun fromKey(key: String?): AccentColor = entries.find { it.key == key } ?: BLUE
     }
 }
 
@@ -232,7 +232,7 @@ fun defaultStoreCategories(): List<String> = listOf(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val accentColor: AccentColor = AccentColor.MINT,
+    val accentColor: AccentColor = AccentColor.BLUE,
     val currencySymbol: String = "₹",
     val lastStoreId: String = "",
     val githubProfile: String = "https://github.com/Subhamdas-21riju",

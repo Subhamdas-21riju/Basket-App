@@ -15,8 +15,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -205,6 +207,146 @@ fun FrostedGlassSurface(
         )
 
         // Layer 3: Sharp, unblurred foreground controls
+        content()
+    }
+}
+
+enum class BlendEdge {
+    TOP,
+    BOTTOM
+}
+
+/**
+ * Progressive feathered frosted-glass edge blur for top headers and bottom navigation chrome.
+ * Uses GPU RenderEffect blur masked with a smooth vertical alpha gradient so scrolled content
+ * melts smoothly into the header and floating bottom bar with zero hard edges.
+ */
+@Composable
+fun FrostedEdgeBlendBlur(
+    backdropState: BackdropBlurState?,
+    edge: BlendEdge,
+    tintColor: Color,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    blurRadius: Dp = 26.dp,
+    content: @Composable BoxScope.() -> Unit = {}
+) {
+    val density = LocalDensity.current
+    val downscaledBlurPx = with(density) { (blurRadius.toPx() * BLUR_DOWNSCALE).coerceAtLeast(1.8f) }
+    val posHolder = remember { PositionHolder() }
+    val metrics = remember { DownscaleMetrics() }
+
+    val blurRenderEffect = remember(downscaledBlurPx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AndroidRenderEffect.createBlurEffect(
+                downscaledBlurPx,
+                downscaledBlurPx,
+                Shader.TileMode.CLAMP
+            ).asComposeRenderEffect()
+        } else {
+            null
+        }
+    }
+
+    val maskBrush = remember(edge) {
+        when (edge) {
+            BlendEdge.TOP -> Brush.verticalGradient(
+                0.0f to Color.Black,
+                0.48f to Color.Black.copy(alpha = 0.94f),
+                0.76f to Color.Black.copy(alpha = 0.52f),
+                0.92f to Color.Black.copy(alpha = 0.14f),
+                1.0f to Color.Transparent
+            )
+            BlendEdge.BOTTOM -> Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.12f to Color.Black.copy(alpha = 0.14f),
+                0.32f to Color.Black.copy(alpha = 0.54f),
+                0.62f to Color.Black.copy(alpha = 0.94f),
+                1.0f to Color.Black
+            )
+        }
+    }
+
+    val tintOverlayColor = remember(tintColor, isDark, blurRenderEffect) {
+        val alpha = if (blurRenderEffect != null) {
+            if (isDark) 0.54f else 0.48f
+        } else {
+            if (isDark) 0.88f else 0.84f
+        }
+        tintColor.copy(alpha = alpha)
+    }
+
+    Box(
+        modifier = modifier.onGloballyPositioned { coords ->
+            posHolder.offset = coords.positionInRoot()
+        }
+    ) {
+        // Feathered blurred + tinted scrim layer
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                }
+        ) {
+            if (backdropState != null && blurRenderEffect != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .layout { measurable, constraints ->
+                            val fullW = constraints.maxWidth.coerceAtLeast(1)
+                            val fullH = constraints.maxHeight.coerceAtLeast(1)
+                            val smallW = (fullW * BLUR_DOWNSCALE).roundToInt().coerceAtLeast(1)
+                            val smallH = (fullH * BLUR_DOWNSCALE).roundToInt().coerceAtLeast(1)
+                            metrics.downscaleX = smallW.toFloat() / fullW.toFloat()
+                            metrics.downscaleY = smallH.toFloat() / fullH.toFloat()
+                            metrics.upscaleX = fullW.toFloat() / smallW.toFloat()
+                            metrics.upscaleY = fullH.toFloat() / smallH.toFloat()
+                            val placeable = measurable.measure(Constraints.fixed(smallW, smallH))
+                            layout(fullW, fullH) {
+                                placeable.place(0, 0)
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = metrics.upscaleX
+                            scaleY = metrics.upscaleY
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }
+                        .graphicsLayer {
+                            renderEffect = blurRenderEffect
+                            clip = true
+                        }
+                        .drawBehind {
+                            @Suppress("UNUSED_VARIABLE")
+                            val tick = backdropState.invalidationTick()
+                            val relX = backdropState.sourcePositionInRoot.x - posHolder.offset.x
+                            val relY = backdropState.sourcePositionInRoot.y - posHolder.offset.y
+                            clipRect {
+                                scale(
+                                    scaleX = metrics.downscaleX,
+                                    scaleY = metrics.downscaleY,
+                                    pivot = Offset.Zero
+                                ) {
+                                    translate(left = relX, top = relY) {
+                                        drawLayer(backdropState.graphicsLayer)
+                                    }
+                                }
+                            }
+                        }
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(tintOverlayColor)
+            )
+        }
+
+        // Sharp unblurred foreground content
         content()
     }
 }

@@ -442,28 +442,27 @@ fun OneUiStickyTopBar(
         visible = visible,
         enter = fadeIn(tween(180)) + slideInVertically(
             animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
-            initialOffsetY = { -it }
+            initialOffsetY = { -it / 2 }
         ),
         exit = fadeOut(tween(150)) + slideOutVertically(
             animationSpec = tween(180),
-            targetOffsetY = { -it }
+            targetOffsetY = { -it / 2 }
         )
     ) {
-        FrostedGlassSurface(
+        FrostedEdgeBlendBlur(
             backdropState = backdropState,
-            shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
-            tintColor = palette.glassSticky,
-            topSheenColor = if (palette.isDark) Color(0x14FFFFFF) else Color(0x88FFFFFF),
-            specularBorderColor = if (palette.isDark) Color(0x30FFFFFF) else Color(0xDCFFFFFF),
-            borderColor = if (palette.isDark) Color(0x18FFFFFF) else Color(0x96FFFFFF),
-            blurRadius = 22.dp,
+            edge = BlendEdge.TOP,
+            tintColor = palette.bgTop,
+            isDark = palette.isDark,
+            blurRadius = 26.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 10.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -710,7 +709,7 @@ fun OneUiDangerButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(52.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
